@@ -1,4 +1,3 @@
-
 name: Build Flutter Debug APK
 
 on:
@@ -12,12 +11,17 @@ permissions:
 
 jobs:
   build:
-    name: Build Android Debug APK
+    name: Build Android APK
     runs-on: ubuntu-latest
+
+    env:
+      GIT_DEFAULT_HASH: sha256
 
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
 
       - name: Setup Java
         uses: actions/setup-java@v4
@@ -34,13 +38,13 @@ jobs:
       - name: Check Flutter
         run: flutter doctor -v
 
-      - name: Get Dependencies
+      - name: Install Dependencies
         run: flutter pub get
 
       - name: Build Debug APK
         run: flutter build apk --debug
 
-      - name: Upload Debug APK
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: Flutter-Debug-APK
