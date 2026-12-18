@@ -11,11 +11,9 @@ permissions:
 
 jobs:
   build:
-    name: Build Android APK
+    name: Build Android Debug APK
     runs-on: ubuntu-latest
-
-    env:
-      GIT_DEFAULT_HASH: sha256
+    timeout-minutes: 45
 
     steps:
       - name: Checkout Repository
@@ -33,16 +31,28 @@ jobs:
         uses: subosito/flutter-action@v2
         with:
           channel: stable
-          cache: true
+          cache: false
 
       - name: Check Flutter
         run: flutter doctor -v
+
+      - name: Clean Gradle Cache
+        run: |
+          flutter clean
+          rm -rf ~/.gradle/caches
+          rm -rf android/.gradle
+          rm -rf ~/.gradle/daemon
 
       - name: Install Dependencies
         run: flutter pub get
 
       - name: Build Debug APK
-        run: flutter build apk --debug
+        env:
+          GRADLE_OPTS: >-
+            -Dorg.gradle.daemon=false
+            -Dorg.gradle.parallel=false
+            -Dorg.gradle.workers.max=2
+        run: flutter build apk --debug --verbose
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
