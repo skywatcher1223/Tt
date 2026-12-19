@@ -13,17 +13,39 @@ jobs:
   build:
     name: Build Android Debug APK
     runs-on: ubuntu-latest
+    timeout-minutes: 45
 
     env:
       GIT_DEFAULT_HASH: sha256
-
-    timeout-minutes: 45
+      GRADLE_OPTS: >-
+        -Dorg.gradle.daemon=false
+        -Dorg.gradle.parallel=false
+        -Dorg.gradle.workers.max=2
+        -Dorg.gradle.caching=false
 
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 1
+
+      # تحرير مساحة القرص قبل تثبيت أدوات البناء
+      - name: Free Disk Space
+        run: |
+          echo "Disk before cleanup:"
+          df -h
+
+          sudo rm -rf /usr/share/dotnet
+          sudo rm -rf /opt/ghc
+          sudo rm -rf /usr/local/share/powershell
+          sudo rm -rf /usr/local/lib/android/sdk/system-images
+          sudo rm -rf /usr/local/lib/android/sdk/emulator
+
+          sudo apt-get clean
+          sudo docker system prune -af || true
+
+          echo "Disk after cleanup:"
+          df -h
 
       - name: Setup Java
         uses: actions/setup-java@v4
@@ -38,25 +60,43 @@ jobs:
           cache: false
 
       - name: Check Flutter
-        run: flutter doctor -v
+        run: |
+          flutter --version
+          java -version
+          flutter doctor -v
+          df -h
 
-      - name: Clean Gradle Cache
+      - name: Clean Flutter and Gradle
         run: |
           flutter clean
+
           rm -rf ~/.gradle/caches
-          rm -rf android/.gradle
           rm -rf ~/.gradle/daemon
+          rm -rf android/.gradle
+
+          df -h
 
       - name: Install Dependencies
-        run: flutter pub get
+        run: |
+          flutter pub get
+          df -h
 
       - name: Build Debug APK
-        env:
-          GRADLE_OPTS: >-
-            -Dorg.gradle.daemon=false
-            -Dorg.gradle.parallel=false
-            -Dorg.gradle.workers.max=2
-        run: flutter build apk --debug --verbose
+        run: |
+          flutter build apk --debug
+          df -h
+
+      - name: Verify APK
+        run: |
+          APK="build/app/outputs/flutter-apk/app-debug.apk"
+
+          if [ ! -f "$APK" ]; then
+            echo "ERROR: APK was not generated!"
+            exit 1
+          fi
+
+          ls -lh "$APK"
+          echo "APK generated successfully!"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
