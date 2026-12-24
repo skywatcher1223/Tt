@@ -65,6 +65,7 @@ class _PlayerPageState extends State<PlayerPage> {
   DateTime? _stableSince;
   List<String> _urls = <String>[];
   Map<String, String> _streamHeaders = <String, String>{};
+  String _streamType = ''; // نوع المصدر المعلن من Backend، حتى لو كان الرابط بلا امتداد
   bool _providerRefreshTried = false;
   int _u = 0;
   int _gen = 0; // رقم المحاولة: يتجاهل نتائج المحاولات القديمة
@@ -179,16 +180,18 @@ class _PlayerPageState extends State<PlayerPage> {
       } catch (_) {}
       if (!mounted || gen != _gen) return;
     }
-    // مصادر البث الحي (DramaLive وVavoo) لا تخزّن رابطاً ثابتاً في جدول القنوات؛ نطلب رابطاً جديداً
+    // مصادر البث الحي (DramaLive وVavoo وOstora) لا تخزّن دائماً رابطاً مباشراً؛ نطلب رابطاً جديداً
     // من Backend في كل فتح للمشغّل.
     List<String>? resolvedUrls;
     Map<String, String> resolvedHeaders = <String, String>{};
+    String resolvedStreamType = '';
     if (HaService.isProviderLive(_ch)) {
       try {
         final resolved = await HaService.resolveLiveSource(_ch['id']);
         if (!mounted || gen != _gen) return;
         resolvedUrls = <String>[resolved['url'] as String];
         resolvedHeaders = Map<String, String>.from(resolved['headers'] as Map);
+        resolvedStreamType = '${resolved['stream_type'] ?? ''}'.trim().toLowerCase();
       } on SessionExpired {
         return;
       } catch (e) {
@@ -225,6 +228,7 @@ class _PlayerPageState extends State<PlayerPage> {
       _status = _isLive ? tr('جارٍ الاتصال بالبث…') : null;
       _urls = resolvedUrls ?? HaService.urlsOf(_ch);
       _streamHeaders = resolvedHeaders;
+      _streamType = resolvedStreamType;
       if (preferUrl != null && preferUrl.isNotEmpty) {
         final k = _urls.indexOf(preferUrl);
         if (k > 0) {
@@ -354,7 +358,7 @@ class _PlayerPageState extends State<PlayerPage> {
         }
       }
     }
-    // إذا انتهت محاولة رابط المصدر (DramaLive/Vavoo)، نطلب رابطاً متجدداً مرة واحدة فقط.
+    // إذا انتهت محاولة رابط المصدر (DramaLive/Vavoo/Ostora)، نطلب رابطاً متجدداً مرة واحدة فقط.
     if (mounted && gen == _gen && HaService.isProviderLive(_ch) && !_providerRefreshTried) {
       _providerRefreshTried = true;
       try {
@@ -362,6 +366,7 @@ class _PlayerPageState extends State<PlayerPage> {
         if (!mounted || gen != _gen) return;
         _urls = <String>[resolved['url'] as String];
         _streamHeaders = Map<String, String>.from(resolved['headers'] as Map);
+        _streamType = '${resolved['stream_type'] ?? ''}'.trim().toLowerCase();
         _u = 0;
         await _tryPlay(gen);
         return;
@@ -383,7 +388,9 @@ class _PlayerPageState extends State<PlayerPage> {
   bool _isMpdUrl(String raw) {
     final uri = Uri.tryParse(raw);
     final path = (uri?.path ?? raw).toLowerCase();
-    return path.endsWith('.mpd');
+    return _streamType == 'mpd' ||
+        _streamType == 'dash' ||
+        path.endsWith('.mpd');
   }
 
   void _startMpdWatchdog(int gen, MediaKitVodEngine engine) {
@@ -444,13 +451,14 @@ class _PlayerPageState extends State<PlayerPage> {
     }
   }
 
-  /// يجلب رابط المصدر (DramaLive/Vavoo) جديداً بعد انقطاع البث أثناء التشغيل.
+  /// يجلب رابط المصدر (DramaLive/Vavoo/Ostora) جديداً بعد انقطاع البث أثناء التشغيل.
   Future<void> _reloadProviderAfterError(int gen) async {
     try {
       final resolved = await HaService.resolveLiveSource(_ch['id']);
       if (!mounted || gen != _gen) return;
       _urls = <String>[resolved['url'] as String];
       _streamHeaders = Map<String, String>.from(resolved['headers'] as Map);
+      _streamType = '${resolved['stream_type'] ?? ''}'.trim().toLowerCase();
       _u = 0;
       await _tryPlay(gen);
     } on SessionExpired {

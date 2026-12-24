@@ -585,7 +585,15 @@ class HaService {
     if (ua.isNotEmpty) headers.putIfAbsent('User-Agent', () => ua);
     if (referer.isNotEmpty) headers.putIfAbsent('Referer', () => referer);
 
-    return <String, dynamic>{'url': url, 'headers': headers, 'data': data};
+    final streamType = '${data['stream_type'] ?? data['format'] ?? data['type'] ?? ''}'
+        .trim()
+        .toLowerCase();
+    return <String, dynamic>{
+      'url': url,
+      'headers': headers,
+      'stream_type': streamType,
+      'data': data,
+    };
   }
 
   /// توافق رجعي مع الاستدعاءات القديمة الخاصة بـ DramaLive.
