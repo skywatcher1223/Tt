@@ -4,7 +4,8 @@ on:
   workflow_dispatch:
   push:
     paths:
-      - ".github/workflows/unpack-project.yml"
+      - 'z.zip'
+      - '.github/workflows/unpack-project.yml'
 
 permissions:
   contents: write
@@ -13,58 +14,98 @@ jobs:
   unpack:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-        with:
-          ref: main
-
-      - name: Verify ZIP
+      - name: Extract ZIP and publish files through GitHub API
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+          BRANCH: main
         run: |
-          test -f z.zip || { echo "z.zip is missing from repository root"; exit 1; }
-          unzip -t z.zip
+          python3 - <<'PY'
+          import os, io, zipfile, base64, requests, posixpath, sys
 
-      - name: Extract project into repository root
-        run: |
-          set -euo pipefail
-          rm -rf /tmp/ha-tv-unpack
-          mkdir -p /tmp/ha-tv-unpack
-          unzip -q z.zip -d /tmp/ha-tv-unpack
+          repo = os.environ["REPOSITORY"]
+          branch = os.environ["BRANCH"]
+          token = os.environ["GH_TOKEN"]
+          api = f"https://api.github.com/repos/{repo}/contents"
+          headers = {
+              "Authorization": f"Bearer {token}",
+              "Accept": "application/vnd.github+json",
+              "X-GitHub-Api-Version": "2022-11-28"
+          }
 
-          SRC=/tmp/ha-tv-unpack
-          if [ ! -f "$SRC/pubspec.yaml" ]; then
-            mapfile -t candidates < <(find "$SRC" -mindepth 2 -maxdepth 3 -type f -name pubspec.yaml -printf '%h\n')
-            if [ "${#candidates[@]}" -ne 1 ]; then
-              echo "Could not identify a single Flutter project root in z.zip"
-              find "$SRC" -maxdepth 3 -type f | head -100
-              exit 1
-            fi
-            SRC="${candidates[0]}"
-          fi
+          # Download the ZIP directly; no git clone/checkout is used.
+          raw_url = f"https://raw.githubusercontent.com/{repo}/{branch}/z.zip"
+          response = requests.get(raw_url, timeout=120)
+          response.raise_for_status()
+          archive = zipfile.ZipFile(io.BytesIO(response.content))
+          bad = archive.testzip()
+          if bad:
+              raise RuntimeError(f"Corrupt ZIP entry: {bad}")
 
-          echo "Using project root: $SRC"
-          rsync -a --delete-excluded \
-            --exclude='.github/' \
-            --exclude='.git/' \
-            --exclude='z.zip' \
-            --exclude='android/local.properties' \
-            --exclude='android/key.properties' \
-            --exclude='*.jks' \
-            --exclude='*.keystore' \
-            --exclude='.env' \
-            --exclude='.env.*' \
-            "$SRC/" ./
+          entries = []
+          names = archive.namelist()
+          # If the archive contains a single enclosing folder, strip it.
+          file_names = [n for n in names if not n.endswith("/")]
+          prefixes = {n.split("/")[0] for n in file_names if "/" in n}
+          strip_prefix = None
+          if len(prefixes) == 1:
+              candidate = next(iter(prefixes))
+              if any(n.startswith(candidate + "/") for n in file_names) and not any(n == candidate for n in file_names):
+                  strip_prefix = candidate + "/"
 
-          test -f pubspec.yaml
-          rm -f z.zip
+          excluded_parts = {".git", ".github"}
+          excluded_files = {"z.zip", "android/local.properties", "android/key.properties"}
+          for info in archive.infolist():
+              if info.is_dir():
+                  continue
+              name = info.filename.replace("\\", "/").lstrip("/")
+              if strip_prefix and name.startswith(strip_prefix):
+                  name = name[len(strip_prefix):]
+              name = posixpath.normpath(name)
+              if name in ("", ".") or name.startswith("../") or name.startswith("/"):
+                  continue
+              parts = name.split("/")
+              if any(p in excluded_parts for p in parts):
+                  continue
+              if name in excluded_files or name.endswith((".jks", ".keystore")):
+                  continue
+              if posixpath.basename(name) == ".env" or posixpath.basename(name).startswith(".env."):
+                  continue
+              entries.append((name, archive.read(info)))
 
-      - name: Commit extracted project
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
-          if git diff --cached --quiet; then
-            echo "No extracted project changes to commit"
-            exit 0
-          fi
-          git commit -m "Extract HA TV project from z.zip"
-          git push
+          if not entries:
+              raise RuntimeError("No project files found in z.zip")
+
+          session = requests.Session()
+          session.headers.update(headers)
+
+          for path, data in entries:
+              url = f"{api}/{requests.utils.quote(path, safe='/')}"
+              current = session.get(url, params={"ref": branch}, timeout=60)
+              payload = {
+                  "message": f"Extract HA TV project: {path}",
+                  "content": base64.b64encode(data).decode("ascii"),
+                  "branch": branch
+              }
+              if current.status_code == 200:
+                  payload["sha"] = current.json()["sha"]
+              elif current.status_code != 404:
+                  current.raise_for_status()
+              put = session.put(url, json=payload, timeout=90)
+              if put.status_code not in (200, 201):
+                  print(put.text, file=sys.stderr)
+                  put.raise_for_status()
+              print(f"Published: {path}")
+
+          # Remove the uploaded archive after all extracted files are safely committed.
+          zip_url = f"{api}/z.zip"
+          existing = session.get(zip_url, params={"ref": branch}, timeout=60)
+          if existing.status_code == 200:
+              delete = session.delete(zip_url, json={
+                  "message": "Remove source ZIP after extraction",
+                  "sha": existing.json()["sha"],
+                  "branch": branch
+              }, timeout=60)
+              delete.raise_for_status()
+          print(f"Done. Published {len(entries)} files; z.zip removed.")
+          PY
