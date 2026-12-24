@@ -1,0 +1,68 @@
+name: Unpack HA TV ZIP
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/unpack-project.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  unpack:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify ZIP
+        run: |
+          test -f z.zip || { echo "z.zip is missing from repository root"; exit 1; }
+          unzip -t z.zip
+
+      - name: Extract project into repository root
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/ha-tv-unpack
+          mkdir -p /tmp/ha-tv-unpack
+          unzip -q z.zip -d /tmp/ha-tv-unpack
+
+          SRC=/tmp/ha-tv-unpack
+          if [ ! -f "$SRC/pubspec.yaml" ]; then
+            mapfile -t candidates < <(find "$SRC" -mindepth 2 -maxdepth 3 -type f -name pubspec.yaml -printf '%h\n')
+            if [ "${#candidates[@]}" -ne 1 ]; then
+              echo "Could not identify a single Flutter project root in z.zip"
+              find "$SRC" -maxdepth 3 -type f | head -100
+              exit 1
+            fi
+            SRC="${candidates[0]}"
+          fi
+
+          echo "Using project root: $SRC"
+          rsync -a --delete-excluded \
+            --exclude='.github/' \
+            --exclude='.git/' \
+            --exclude='z.zip' \
+            --exclude='android/local.properties' \
+            --exclude='android/key.properties' \
+            --exclude='*.jks' \
+            --exclude='*.keystore' \
+            --exclude='.env' \
+            --exclude='.env.*' \
+            "$SRC/" ./
+
+          test -f pubspec.yaml
+          rm -f z.zip
+
+      - name: Commit extracted project
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No extracted project changes to commit"
+            exit 0
+          fi
+          git commit -m "Extract HA TV project from z.zip"
+          git push
