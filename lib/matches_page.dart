@@ -101,6 +101,7 @@ class MatchesTab extends StatefulWidget {
 
 class _MatchesTabState extends State<MatchesTab> {
   List<FootMatch>? _matches;
+  String? _userCountry;
   bool _failed = false;
   Timer? _refresh;
 
@@ -119,7 +120,9 @@ class _MatchesTabState extends State<MatchesTab> {
 
   Future<void> _load() async {
     try {
+      final country = userCountry();
       final m = await fetchMatches();
+      _userCountry = await country;
       if (mounted) setState(() { _matches = m; _failed = false; });
     } catch (_) {
       if (mounted && _matches == null) setState(() => _failed = true);
@@ -129,7 +132,7 @@ class _MatchesTabState extends State<MatchesTab> {
   @override
   Widget build(BuildContext context) {
     if (_matches != null) {
-      return MatchesPage(matches: _matches!, onRefresh: _load, channels: widget.channels, onPlay: widget.onPlay);
+      return MatchesPage(country: _userCountry, matches: _matches!, onRefresh: _load, channels: widget.channels, onPlay: widget.onPlay);
     }
     if (!_failed) return const Center(child: CircularProgressIndicator());
     return Center(
@@ -212,20 +215,51 @@ String _time(DateTime d) {
   MatchStatus.finished => ('انتهت', _ended),
 };
 
+// كلمات تدل على منتخب كل بلد ودوريه وأبرز أنديته (الهمزة محذوفة: أ = ا).
+const _countryWords = <String, List<String>>{
+  'TN': ['تونس', 'الترجي', 'النادي الافريقي', 'النجم الساحلي', 'الصفاقسي', 'المنستيري', 'البنزرتي', 'بن قردان'],
+  'MA': ['المغرب', 'الوداد', 'الرجاء', 'الجيش الملكي', 'نهضة بركان'],
+  'DZ': ['الجزائر', 'شباب بلوزداد', 'وفاق سطيف', 'شبيبة القبائل'],
+  'EG': ['مصر', 'الزمالك', 'بيراميدز', 'الاهلي المصري'],
+  'LY': ['ليبي'],
+  'SA': ['السعودي', 'الهلال', 'النصر', 'الاتحاد', 'الاهلي', 'روشن'],
+  'QA': ['قطر', 'السد', 'الدحيل'],
+  'AE': ['الامارات', 'العين', 'شباب الاهلي'],
+  'IQ': ['العراق'], 'JO': ['الاردن'], 'KW': ['الكويت'], 'OM': ['عمان'], 'BH': ['البحرين'],
+  'LB': ['لبنان'], 'SY': ['سوري'], 'PS': ['فلسطين'], 'YE': ['اليمن'], 'SD': ['السودان'], 'MR': ['موريتاني'],
+  'FR': ['فرنس'], 'ES': ['اسبان'], 'IT': ['ايطال'], 'DE': ['المان'], 'GB': ['انجلتر', 'الانجليزي'],
+};
+
+String? _country;
+
+/// رمز بلد المستخدم من عنوان IP، وإن تعذّر فمن إعدادات الهاتف.
+Future<String?> userCountry() async {
+  if (_country != null) return _country;
+  try {
+    final r = await http.get(Uri.parse('https://api.country.is/')).timeout(const Duration(seconds: 4));
+    if (r.statusCode == 200) return _country = jsonDecode(r.body)['country'] as String?;
+  } catch (_) {}
+  return WidgetsBinding.instance.platformDispatcher.locale.countryCode;
+}
+
+bool isLocalMatch(FootMatch m, String? country) {
+  final text = '${m.league} ${m.home} ${m.away}'.replaceAll(RegExp('[أإآ]'), 'ا');
+  return (_countryWords[country] ?? const []).any(text.contains);
+}
+
 class MatchesPage extends StatefulWidget {
   final List<FootMatch> matches;
   final Future<void> Function()? onRefresh;
   final List<Map<String, dynamic>> channels;
   final PlayChannel onPlay;
-  const MatchesPage({super.key, required this.matches, required this.channels, required this.onPlay, this.onRefresh});
+  final String? country;
+  const MatchesPage({super.key, this.country, required this.matches, required this.channels, required this.onPlay, this.onRefresh});
 
   @override
   State<MatchesPage> createState() => _MatchesPageState();
 }
 
 class _MatchesPageState extends State<MatchesPage> {
-  MatchStatus? _filter; // null = الكل
-
   @override
   Widget build(BuildContext context) {
     // مباريات اليوم فقط (بتوقيت الهاتف)، والمنتهية تختفي.
@@ -233,9 +267,11 @@ class _MatchesPageState extends State<MatchesPage> {
     final list = widget.matches
         .where((m) => m.status == MatchStatus.live ||
             (m.status == MatchStatus.upcoming && DateUtils.isSameDay(m.kickoff.toLocal(), now)))
-        .where((m) => _filter == null || m.status == _filter)
         .toList()
       ..sort((a, b) {
+        // مباريات بلد المستخدم أولاً، ثم الجارية، ثم حسب التوقيت.
+        final ta = isLocalMatch(a, widget.country), tb = isLocalMatch(b, widget.country);
+        if (ta != tb) return ta ? -1 : 1;
         final s = a.status.index.compareTo(b.status.index);
         return s != 0 ? s : a.kickoff.compareTo(b.kickoff);
       });
@@ -249,15 +285,6 @@ class _MatchesPageState extends State<MatchesPage> {
       child: Material(
         type: MaterialType.transparency, // تظهر خلفية النيون الخاصة بالتطبيق
         child: Column(children: [
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
-            child: Row(children: [
-              _chip('الكل', null),
-              _chip('الجارية', MatchStatus.live),
-              _chip('القادمة', MatchStatus.upcoming),
-            ]),
-          ),
           Expanded(
             child: RefreshIndicator(
               onRefresh: widget.onRefresh ?? () async {},
@@ -300,28 +327,6 @@ class _MatchesPageState extends State<MatchesPage> {
     );
   }
 
-  Widget _chip(String label, MatchStatus? value) {
-    final on = _filter == value;
-    return Padding(
-      padding: const EdgeInsetsDirectional.only(end: 8),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(22),
-        onTap: () => setState(() => _filter = value),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 9),
-          decoration: BoxDecoration(
-            gradient: on ? kGrad : null,
-            color: on ? null : kSurface,
-            borderRadius: BorderRadius.circular(22),
-            border: Border.all(color: on ? Colors.transparent : Colors.white12),
-          ),
-          child: Text(label,
-              style: TextStyle(color: on ? Colors.white : kMuted, fontSize: 13.5, fontWeight: FontWeight.w800)),
-        ),
-      ),
-    );
-  }
 }
 
 class _MatchCard extends StatelessWidget {
