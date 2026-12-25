@@ -62,8 +62,12 @@ class _VodDetailPageState extends State<VodDetailPage> {
   Map<String, dynamic> _det = <String, dynamic>{};
   Map<String, dynamic> _meta = <String, dynamic>{}; // معلومات الحلقات من TMDB: موسم -> {episodes:{رقم: {...}}}
   List<Map<String, dynamic>>? _similar; // من السيرفر؛ null = لم تصل بعد (نعرض القائمة العامة مؤقتاً)
-  List<Map<String, dynamic>> _list(String k) =>
-      (_det[k] is List ? _det[k] as List : const []).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+  List<Map<String, dynamic>> _list(String k) {
+    var v = _det[k];
+    // المصادر الخارجية قد تحمل المقطع الدعائي داخل العنصر نفسه.
+    if (k == 'trailers' && (v is! List || v.isEmpty)) v = _it[k];
+    return (v is List ? v : const []).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+  }
 
   bool get _isSeries => _it['kind'] == 'series';
 
