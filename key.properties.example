@@ -1,7 +1,0 @@
-# انسخ هذا الملف إلى key.properties (لا يُرفع إلى git) واملأ القيم.
-# إنشاء المفتاح مرة واحدة (احتفظ بنسخة احتياطية منه ومن كلمات المرور — فقدانه يمنع تحديث التطبيق للمستخدمين):
-#   keytool -genkey -v -keystore C:\hatv\upload-keystore.jks -keyalg RSA -keysize 2048 -validity 10000 -alias hatv
-storeFile=C:\\hatv\\upload-keystore.jks
-storePassword=CHANGE_ME
-keyAlias=hatv
-keyPassword=CHANGE_ME
