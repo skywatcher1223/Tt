@@ -11,9 +11,18 @@ import 'theme.dart';
 /// الرابط الأساسي لشعارات الفرق.
 const kLogoBase = 'https://imgs.ysscores.com/teams/64/';
 
-/// يجلب مباريات اليوم (اليوم بتوقيت الرياض كما في المصدر).
+/// يجلب مباريات اليوم بتوقيت الهاتف. المصدر يقسّم الأيام بتوقيت الرياض،
+/// لذلك نطلب اليوم والغد (والأمس بعد منتصف الليل) ثم تُصفّى في القائمة.
 Future<List<FootMatch>> fetchMatches() async {
-  final d = DateTime.now().toUtc().add(const Duration(hours: 3));
+  final now = DateTime.now();
+  final days = await Future.wait([
+    for (final offset in [if (now.hour < 3) -1, 0, 1])
+      _fetchDay(DateTime(now.year, now.month, now.day + offset)),
+  ]);
+  return days.expand((d) => d).toList();
+}
+
+Future<List<FootMatch>> _fetchDay(DateTime d) async {
   String two(int n) => n.toString().padLeft(2, '0');
   final date = '${d.year}-${two(d.month)}-${two(d.day)}';
   final r = await http
@@ -161,11 +170,12 @@ class FootMatch {
         (j['match_timestamp'] as int) * 1000,
         isUtc: true);
     // status = 0 لم تبدأ. غير ذلك: نقدّر الحالة من الوقت المنقضي.
-    final status = j['status'] == 0
+    // بعد 150 دقيقة من الانطلاق نعدّها منتهية (تتّسع للأشواط الإضافية غالباً).
+    final status = DateTime.now().difference(kickoff).inMinutes >= 150
+        ? MatchStatus.finished
+        : j['status'] == 0
         ? MatchStatus.upcoming
-        : DateTime.now().difference(kickoff).inMinutes < 130
-        ? MatchStatus.live
-        : MatchStatus.finished;
+        : MatchStatus.live;
     String? logo(Object? file) =>
         (kLogoBase.isEmpty || file == null) ? null : '$kLogoBase$file';
     return FootMatch(
@@ -218,7 +228,11 @@ class _MatchesPageState extends State<MatchesPage> {
 
   @override
   Widget build(BuildContext context) {
+    // مباريات اليوم فقط (بتوقيت الهاتف)، والمنتهية تختفي.
+    final now = DateTime.now();
     final list = widget.matches
+        .where((m) => m.status == MatchStatus.live ||
+            (m.status == MatchStatus.upcoming && DateUtils.isSameDay(m.kickoff.toLocal(), now)))
         .where((m) => _filter == null || m.status == _filter)
         .toList()
       ..sort((a, b) {
@@ -242,7 +256,6 @@ class _MatchesPageState extends State<MatchesPage> {
               _chip('الكل', null),
               _chip('الجارية', MatchStatus.live),
               _chip('القادمة', MatchStatus.upcoming),
-              _chip('المنتهية', MatchStatus.finished),
             ]),
           ),
           Expanded(
@@ -255,7 +268,7 @@ class _MatchesPageState extends State<MatchesPage> {
                   if (list.isEmpty)
                     const Padding(
                       padding: EdgeInsets.only(top: 80),
-                      child: Text('لا توجد مباريات هنا. اسحب للأسفل للتحديث.',
+                      child: Text('لا توجد مباريات متبقية اليوم. اسحب للأسفل للتحديث.',
                           textAlign: TextAlign.center,
                           style: TextStyle(color: kMuted, fontSize: 15)),
                     ),
