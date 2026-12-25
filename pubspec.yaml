@@ -1,0 +1,47 @@
+name: ha_tv
+description: "HA TV Android application"
+publish_to: 'none'
+
+version: 5.0.0+5
+
+environment:
+  sdk: ^3.13.7
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  http: ^1.6.0
+  crypto: ^3.0.6
+  html: ^0.15.4
+  flutter_secure_storage: ^11.2.0
+  device_info_plus: ^13.3.0
+  android_id: ^1.0.0
+  package_info_plus: ^10.2.2
+  shared_preferences: ^2.5.6
+  video_player: ^2.14.1 # يبقى لمشغّل القنوات المباشرة
+  media_kit: ^1.2.6
+  media_kit_video: ^2.0.1
+  media_kit_libs_video: ^1.0.7
+  file_picker: ^13.6.3
+  cached_network_image: ^3.4.1
+  flutter_cache_manager: ^3.4.1
+  wakelock_plus: ^1.8.2
+  url_launcher: ^6.3.1
+  dio: ^5.7.0
+  just_audio: ^0.9.40
+  just_audio_background: ^0.0.1-beta.13
+  path_provider: ^2.1.5
+  background_downloader: ^9.8.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+
+  assets:
+    - assets/platforms/
