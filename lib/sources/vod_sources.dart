@@ -396,12 +396,14 @@ class VodSources {
       if (source.isNotEmpty) refs.add({'source': source, 'id': id});
     }
     final bySeason = <int, List<Map<String, dynamic>>>{};
+    final report = <String>[]; // تشخيص مؤقت
     for (final ref in refs) {
       final source = '${ref['source']}';
       final id = '${ref['id']}';
       try {
         final result = await episodes(id);
         final seasons = result['seasons'];
+        report.add('$source=${seasons is List ? seasons.length : 'off'}${source == 'h' ? ' ${StreamFlixSource.lastError}' : ''}');
         if (seasons is! List) continue;
         for (final seasonData in seasons) {
           if (seasonData is! Map || seasonData['episodes'] is! List) continue;
@@ -421,6 +423,7 @@ class VodSources {
           }
         }
       } catch (e) {
+        report.add('$source: $e');
         srcLog('episodes-$source', e);
       }
     }
@@ -430,7 +433,7 @@ class VodSources {
       merged.sort((a, b) => (int.tryParse('${a['episode_num'] ?? 0}') ?? 0).compareTo(int.tryParse('${b['episode_num'] ?? 0}') ?? 0));
       if (merged.isNotEmpty) out.add({'season': seasonNo, 'episodes': merged});
     }
-    return <String, dynamic>{'success': out.isNotEmpty, 'seasons': out, if (out.isEmpty) 'message': 'لا توجد حلقات متاحة حاليًا'};
+    return <String, dynamic>{'success': out.isNotEmpty, 'seasons': out, if (out.isEmpty) 'message': 'لا توجد حلقات متاحة حاليًا\n[${report.join(' | ')}]'};
   }
 
   /// مواسم وحلقات مسلسل بشكل استجابة السيرفر.
