@@ -5,7 +5,6 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
-import 'channel_logo.dart';
 import 'theme.dart';
 
 /// الرابط الأساسي لشعارات الفرق.
@@ -403,42 +402,29 @@ class _MatchCard extends StatelessWidget {
     // المتوفرة أولاً
     final results = [for (final n in m.channels) (n, findChannels(n, channels))];
     final sorted = [...results.where((r) => r.$2.isNotEmpty), ...results.where((r) => r.$2.isEmpty)];
-    final picked = await showModalBottomSheet<Map<String, dynamic>>(
+    final picked = await showDialog<Map<String, dynamic>>(
       context: context,
-      backgroundColor: kPanel,
-      isScrollControlled: true,
-      showDragHandle: true,
-      useSafeArea: true,
-      builder: (sheet) => Directionality(
+      builder: (dialog) => Directionality(
         textDirection: TextDirection.rtl,
-        child: SafeArea(
+        child: Dialog(
+          backgroundColor: kPanel,
+          insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 40),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(22),
+            side: BorderSide(color: kViolet.withValues(alpha: .45)),
+          ),
           child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Container(
-                padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(20),
-                  gradient: const LinearGradient(colors: [Color(0xFF2A1450), Color(0xFF2B0C36)]),
-                  border: Border.all(color: kViolet.withValues(alpha: .4)),
-                ),
-                child: Row(children: [
-                  Expanded(child: _Team(m.home, m.homeLogo)),
-                  Text(_time(m.kickoff),
-                      style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w900)),
-                  Expanded(child: _Team(m.away, m.awayLogo)),
-                ]),
-              ),
-              const SizedBox(height: 16),
+            padding: const EdgeInsets.fromLTRB(18, 22, 18, 10),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               const Text('اختر قناة',
                   style: TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w900)),
-              const SizedBox(height: 12),
+              const SizedBox(height: 18),
               if (m.channels.isEmpty)
                 const Padding(
                   padding: EdgeInsets.only(bottom: 12),
                   child: Text('لم تُعلن القناة الناقلة بعد.', style: TextStyle(color: kMuted)),
                 ),
-              for (final r in sorted) _tile(sheet, r.$1, r.$2),
+              for (final r in sorted) _tile(dialog, r.$1, r.$2),
             ]),
           ),
         ),
@@ -447,52 +433,41 @@ class _MatchCard extends StatelessWidget {
     if (picked != null) onPlay(picked);
   }
 
-  Widget _tile(BuildContext sheet, String name, List<Map<String, dynamic>> found) {
+  Widget _tile(BuildContext dialog, String name, List<Map<String, dynamic>> found) {
     final ok = found.isNotEmpty;
+    final radius = BorderRadius.circular(16);
     return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.only(bottom: 12),
       child: Material(
-        color: ok ? kSurfaceHi.withValues(alpha: .65) : Colors.white.withValues(alpha: .04),
+        color: ok ? kSurfaceHi.withValues(alpha: .75) : kSurface.withValues(alpha: .5),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(color: ok ? kViolet.withValues(alpha: .55) : Colors.white10),
+          borderRadius: radius,
+          side: BorderSide(color: ok ? kViolet.withValues(alpha: .6) : Colors.white10),
         ),
         child: InkWell(
-          borderRadius: BorderRadius.circular(16),
-          onTap: ok ? () => Navigator.pop(sheet, found.first) : null,
+          borderRadius: radius,
+          onTap: ok ? () => Navigator.pop(dialog, found.first) : null,
           child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(children: [
-                if (ok)
-                  ChannelLogo(name: '${found.first['name']}', url: found.first['logo_url'] as String?, size: 42)
-                else
-                  const SizedBox(width: 42, height: 42, child: Icon(Icons.tv_off_rounded, color: kMuted)),
-                const SizedBox(width: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Row(textDirection: TextDirection.ltr, children: [
+                Icon(ok ? Icons.tv_rounded : Icons.tv_off_rounded, color: ok ? kMagenta : kMuted, size: 24),
+                const SizedBox(width: 16),
                 Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(name,
-                        style: TextStyle(color: ok ? Colors.white : kMuted, fontSize: 15, fontWeight: FontWeight.w800)),
-                    if (!ok) const Text('غير متوفرة في قنواتك', style: TextStyle(color: kMuted, fontSize: 11.5)),
-                  ]),
+                  child: Text(name,
+                      textAlign: TextAlign.left,
+                      style: TextStyle(color: ok ? Colors.white : kMuted, fontSize: 16, fontWeight: FontWeight.w800)),
                 ),
-                if (ok)
-                  Container(
-                    width: 36,
-                    height: 36,
-                    decoration: const BoxDecoration(shape: BoxShape.circle, gradient: kGrad),
-                    child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 24),
-                  ),
               ]),
               if (found.length > 1) ...[
-                const SizedBox(height: 8),
-                Wrap(spacing: 6, runSpacing: 6, children: [
+                const SizedBox(height: 10),
+                Wrap(textDirection: TextDirection.ltr, spacing: 6, runSpacing: 6, children: [
                   for (final c in found)
                     ActionChip(
                       label: Text('${c['name']}', textDirection: TextDirection.ltr),
                       labelStyle: const TextStyle(color: Colors.white, fontSize: 12),
-                      backgroundColor: kSurface,
-                      onPressed: () => Navigator.pop(sheet, c),
+                      backgroundColor: kPanel,
+                      onPressed: () => Navigator.pop(dialog, c),
                     ),
                 ]),
               ],
