@@ -200,7 +200,12 @@ class StreamFlixSource {
     if (raw.startsWith('//')) raw = 'https:$raw';
     // بعض نسخ الكتالوج تخزن مسار TMDB بدلاً من رابط كامل.
     if (raw.startsWith('/')) raw = 'https://image.tmdb.org/t/p/w500$raw';
-    return raw.startsWith('https://') || raw.startsWith('http://') ? raw : '';
+    if (raw.startsWith('https://') || raw.startsWith('http://')) return raw;
+    // اسم ملف TMDB دون "/" في أوله، مثل abc123.jpg
+    if (RegExp(r'^[A-Za-z0-9_-]+\.(jpe?g|png|webp)$', caseSensitive: false).hasMatch(raw)) {
+      return 'https://image.tmdb.org/t/p/w500/$raw';
+    }
+    return '';
   }
 
   static bool _isTv(Map raw) {
@@ -219,7 +224,7 @@ class StreamFlixSource {
       name: cleanTitle(title),
       kind: _isTv(raw) ? 'series' : 'movie',
       logo: _imageFrom(raw, const ['movieimage', 'movieImage', 'movie_image', 'movie_image_url', 'movieposter', 'moviePoster', 'poster_hd', 'poster_url', 'posterUrl', 'poster_path', 'posterPath', 'tmdb_poster_path', 'poster', 'image', 'imageUrl', 'image_url', 'cover', 'coverUrl', 'thumbnail', 'thumbnailUrl', 'thumb']),
-      backdrop: _imageFrom(raw, const ['backdrop', 'backdrop_hd', 'backdropUrl', 'backdrop_url', 'backdropPath', 'banner', 'bannerUrl', 'wallpaper', 'movieimage', 'movieImage', 'poster']),
+      backdrop: _imageFrom(raw, const ['backdrop', 'backdrop_hd', 'backdropUrl', 'backdrop_url', 'backdropPath', 'moviebanner', 'movieBanner', 'banner', 'bannerUrl', 'wallpaper', 'movieimage', 'movieImage', 'poster']),
       plot: _text(raw, const ['movieinfo', 'description', 'overview', 'plot']),
       year: _text(raw, const ['movieyear', 'year']),
       rating: parseRating(raw),
@@ -227,6 +232,10 @@ class StreamFlixSource {
     );
     item['_s'] = 'h';
     item['_streamflix_key'] = key;
+    // تشخيص مؤقت: يظهر فقط للعناصر التي بقيت بلا صورة
+    if ('${item['logo_url'] ?? ''}'.isEmpty) {
+      srcLog('streamflix-poster', 'keys=${raw.keys.toList()} poster=${raw['movieposter']}');
+    }
     final category = _text(raw, const ['category', 'categoryName', 'category_name', 'genre', 'genres', 'moviecategory', 'movieCategory']);
     if (category.isNotEmpty) {
       item['category'] = category;
