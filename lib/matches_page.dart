@@ -17,12 +17,12 @@ Future<List<FootMatch>> fetchMatches() async {
   final now = DateTime.now();
   final days = await Future.wait([
     for (final offset in [if (now.hour < 3) -1, 0, 1])
-      _fetchDay(DateTime(now.year, now.month, now.day + offset)),
+      fetchDay(DateTime(now.year, now.month, now.day + offset)),
   ]);
   return days.expand((d) => d).toList();
 }
 
-Future<List<FootMatch>> _fetchDay(DateTime d) async {
+Future<List<FootMatch>> fetchDay(DateTime d) async {
   String two(int n) => n.toString().padLeft(2, '0');
   final date = '${d.year}-${two(d.month)}-${two(d.day)}';
   final r = await http
@@ -391,8 +391,21 @@ class _MatchCard extends StatelessWidget {
   }
 
   Future<void> _showChannels(BuildContext context) async {
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const PopScope(canPop: false, child: _Searching()),
+    );
+    final navigator = Navigator.of(context, rootNavigator: true);
+    await Future<void>.delayed(const Duration(milliseconds: 1200));
+    navigator.pop();
+    if (!context.mounted) return;
+    // المتوفرة أولاً
+    final results = [for (final n in m.channels) (n, findChannels(n, channels))];
+    final sorted = [...results.where((r) => r.$2.isNotEmpty), ...results.where((r) => r.$2.isEmpty)];
     final picked = await showModalBottomSheet<Map<String, dynamic>>(
       context: context,
+      backgroundColor: kPanel,
       isScrollControlled: true,
       showDragHandle: true,
       useSafeArea: true,
@@ -402,33 +415,30 @@ class _MatchCard extends StatelessWidget {
           child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Container(
+                padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(20),
+                  gradient: const LinearGradient(colors: [Color(0xFF2A1450), Color(0xFF2B0C36)]),
+                  border: Border.all(color: kViolet.withValues(alpha: .4)),
+                ),
+                child: Row(children: [
+                  Expanded(child: _Team(m.home, m.homeLogo)),
+                  Text(_time(m.kickoff),
+                      style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w900)),
+                  Expanded(child: _Team(m.away, m.awayLogo)),
+                ]),
+              ),
+              const SizedBox(height: 16),
               const Text('اختر قناة',
                   style: TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w900)),
-              const SizedBox(height: 4),
-              Text('${m.home} ضد ${m.away}، الساعة ${_time(m.kickoff)}',
-                  style: const TextStyle(color: kMuted, fontSize: 13.5)),
-              const SizedBox(height: 16),
+              const SizedBox(height: 12),
               if (m.channels.isEmpty)
                 const Padding(
                   padding: EdgeInsets.only(bottom: 12),
                   child: Text('لم تُعلن القناة الناقلة بعد.', style: TextStyle(color: kMuted)),
                 ),
-              for (final name in m.channels) _tile(sheet, name, findChannels(name, channels)),
-              const SizedBox(height: 4),
-              OutlinedButton.icon(
-                onPressed: () async {
-                  final c = await showModalBottomSheet<Map<String, dynamic>>(
-                    context: sheet,
-                    isScrollControlled: true,
-                    showDragHandle: true,
-                    useSafeArea: true,
-                    builder: (_) => _ChannelSearch(channels),
-                  );
-                  if (c != null && sheet.mounted) Navigator.pop(sheet, c);
-                },
-                icon: const Icon(Icons.search_rounded),
-                label: const Text('البحث في كل القنوات'),
-              ),
+              for (final r in sorted) _tile(sheet, r.$1, r.$2),
             ]),
           ),
         ),
@@ -466,7 +476,13 @@ class _MatchCard extends StatelessWidget {
                     if (!ok) const Text('غير متوفرة في قنواتك', style: TextStyle(color: kMuted, fontSize: 11.5)),
                   ]),
                 ),
-                if (ok) const Icon(Icons.play_circle_fill_rounded, color: kMagenta, size: 30),
+                if (ok)
+                  Container(
+                    width: 36,
+                    height: 36,
+                    decoration: const BoxDecoration(shape: BoxShape.circle, gradient: kGrad),
+                    child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 24),
+                  ),
               ]),
               if (found.length > 1) ...[
                 const SizedBox(height: 8),
@@ -482,52 +498,6 @@ class _MatchCard extends StatelessWidget {
               ],
             ]),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-/// بحث يدوي عندما يختلف اسم القناة في قائمتك عن اسمها في جدول المباريات.
-class _ChannelSearch extends StatefulWidget {
-  const _ChannelSearch(this.channels);
-  final List<Map<String, dynamic>> channels;
-
-  @override
-  State<_ChannelSearch> createState() => _ChannelSearchState();
-}
-
-class _ChannelSearchState extends State<_ChannelSearch> {
-  String _q = '';
-
-  @override
-  Widget build(BuildContext context) {
-    final list = widget.channels.where((c) => '${c['name']}'.toLowerCase().contains(_q)).toList();
-    return Directionality(
-      textDirection: TextDirection.rtl,
-      child: Padding(
-        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-        child: SizedBox(
-          height: MediaQuery.sizeOf(context).height * .6,
-          child: Column(children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(18, 0, 18, 8),
-              child: TextField(
-                onChanged: (v) => setState(() => _q = v.trim().toLowerCase()),
-                decoration: const InputDecoration(hintText: 'اسم القناة', prefixIcon: Icon(Icons.search_rounded)),
-              ),
-            ),
-            Expanded(
-              child: ListView.builder(
-                itemCount: list.length,
-                itemBuilder: (_, i) => ListTile(
-                  leading: ChannelLogo(name: '${list[i]['name']}', url: list[i]['logo_url'] as String?, size: 38),
-                  title: Text('${list[i]['name']}'),
-                  onTap: () => Navigator.pop(context, list[i]),
-                ),
-              ),
-            ),
-          ]),
         ),
       ),
     );
@@ -558,5 +528,31 @@ class _Team extends StatelessWidget {
           style: const TextStyle(
               color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w700)),
     ]);
+  }
+}
+
+class _Searching extends StatelessWidget {
+  const _Searching();
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      backgroundColor: kPanel,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(22),
+        side: BorderSide(color: kViolet.withValues(alpha: .6)),
+      ),
+      child: const Padding(
+        padding: EdgeInsets.symmetric(horizontal: 22, vertical: 26),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          CircularProgressIndicator(color: kMagenta),
+          SizedBox(height: 18),
+          Text('جاري البحث عن قناة بث، يرجى الانتظار',
+              textAlign: TextAlign.center,
+              textDirection: TextDirection.rtl,
+              style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700)),
+        ]),
+      ),
+    );
   }
 }
