@@ -143,15 +143,20 @@ class StreamFlixSource {
         (_configUntil?.isAfter(DateTime.now()) ?? false)) return;
     _configTask ??= () async {
       try {
-        final raw = await _getJson(
-          Uri.parse('$_api/config/config-streamflix2.json'),
+        // لكل ملف إعدادات سيرفرات مختلفة، فنقرأ الاثنين.
+        final configs = await Future.wait(
+          const ['config-streamflix2.json', 'config-streamflixapp.json'].map((name) async {
+            try {
+              return _map(await _getJson(Uri.parse('$_api/config/$name')));
+            } catch (e) {
+              srcLog('streamflix-config', e);
+              return <String, dynamic>{};
+            }
+          }),
         );
-        _serverConfig = _map(raw);
-        _configUntil = DateTime.now().add(const Duration(minutes: 30));
-      } catch (e) {
-        srcLog('streamflix-config', e);
-        _serverConfig = <String, dynamic>{};
-        _configUntil = DateTime.now().add(const Duration(minutes: 2));
+        final ok = configs.any((c) => c.isNotEmpty);
+        _serverConfig = <String, dynamic>{'all': configs};
+        _configUntil = DateTime.now().add(Duration(minutes: ok ? 30 : 2));
       } finally {
         _configTask = null;
       }
@@ -159,29 +164,24 @@ class StreamFlixSource {
     await _configTask;
   }
 
-  static String _serverFor({required bool series}) {
-    final config = _serverConfig ?? const <String, dynamic>{};
-    final configuredBase = SourceConfig.base('h');
-    dynamic value = config[series ? 'tv' : 'movies'];
-    if (series && (value == null || '$value'.trim().isEmpty)) value = config['series'];
-    if (value == null || '$value'.trim().isEmpty) value = config['download'];
-    // الإعداد قد يكون قائمة سيرفرات.
-    if (value is List) value = value.isEmpty ? null : value.first;
-    var candidate = value is Map
-        ? _text(value, const ['url', 'base', 'server', 'host'])
-        : (value?.toString().trim() ?? '');
-    if (candidate.isEmpty && configuredBase != null) candidate = configuredBase;
-    if (candidate.isNotEmpty) {
-      final uri = Uri.tryParse(candidate);
-      if (uri != null && uri.hasAuthority &&
-          (uri.scheme == 'https' || uri.scheme == 'http')) {
-        return candidate.replaceFirst(RegExp(r'/+$'), '');
-      }
-      if (!candidate.contains('://') && candidate.contains('.')) {
-        return 'https://${candidate.replaceFirst(RegExp(r'/+$'), '')}';
+  /// السيرفرات المرشحة بالترتيب: أول اثنين من كل ملف إعدادات.
+  static List<String> _serversFor({required bool series}) {
+    final out = <String>[];
+    for (final c in (_serverConfig?['all'] as List? ?? const [])) {
+      final config = _map(c);
+      final value = config[series ? 'tv' : 'movies'];
+      final list = value is List ? value : <dynamic>[if (value != null) value];
+      var taken = 0;
+      for (final server in list) {
+        final url = '$server'.trim();
+        final uri = Uri.tryParse(url);
+        if (uri == null || !uri.hasAuthority || !(uri.scheme == 'https' || uri.scheme == 'http')) continue;
+        if (!out.contains(url)) out.add(url);
+        if (++taken == 2) break;
       }
     }
-    return _fallbackServers.first;
+    if (out.isEmpty) out.add(SourceConfig.base('h') ?? _fallbackServers.first);
+    return out;
   }
 
   static String _resolveLink(String raw, String server) {
@@ -190,12 +190,11 @@ class StreamFlixSource {
     final uri = Uri.tryParse(link);
     if (uri != null && uri.hasAuthority &&
         (uri.scheme == 'https' || uri.scheme == 'http')) return link;
-    final base = Uri.tryParse(server);
-    if (base == null || !base.hasAuthority) return '';
-    final resolved = base.resolve(link.startsWith('/') ? link : '/$link');
-    return (resolved.scheme == 'https' || resolved.scheme == 'http')
-        ? resolved.toString()
-        : '';
+    // نلصق المسار بعد عنوان السيرفر كاملاً حتى لا يضيع /file/streamflix/.
+    final joined = Uri.tryParse(
+        '${server.replaceFirst(RegExp(r'/+$'), '')}/${link.replaceFirst(RegExp(r'^/+'), '')}');
+    if (joined == null || !joined.hasAuthority) return '';
+    return (joined.scheme == 'https' || joined.scheme == 'http') ? joined.toString() : '';
   }
 
   static String _image(dynamic value) {
@@ -229,7 +228,7 @@ class StreamFlixSource {
       kind: _isTv(raw) ? 'series' : 'movie',
       logo: _imageFrom(raw, const ['movieimage', 'movieImage', 'movie_image', 'movie_image_url', 'movieposter', 'moviePoster', 'poster_hd', 'poster_url', 'posterUrl', 'poster_path', 'posterPath', 'tmdb_poster_path', 'poster', 'image', 'imageUrl', 'image_url', 'cover', 'coverUrl', 'thumbnail', 'thumbnailUrl', 'thumb']),
       backdrop: _imageFrom(raw, const ['backdrop', 'backdrop_hd', 'backdropUrl', 'backdrop_url', 'backdropPath', 'moviebanner', 'movieBanner', 'banner', 'bannerUrl', 'wallpaper', 'movieimage', 'movieImage', 'poster']),
-      plot: _text(raw, const ['movieinfo', 'description', 'overview', 'plot']),
+      plot: _text(raw, const ['moviedesc', 'description', 'overview', 'plot']),
       year: _text(raw, const ['movieyear', 'year']),
       rating: parseRating(raw),
       tmdbId: _text(raw, const ['tmdb', 'tmdb_id', 'tmdbId', 'tmdbID', 'theMovieDbId', 'themoviedb_id']),
@@ -240,10 +239,29 @@ class StreamFlixSource {
     if ('${item['logo_url'] ?? ''}'.isEmpty) {
       srcLog('streamflix-poster', 'keys=${raw.keys.toList()} poster=${raw['movieposter']}');
     }
-    final category = _text(raw, const ['category', 'categoryName', 'category_name', 'genre', 'genres', 'moviecategory', 'movieCategory']);
+    final category = _text(raw, const ['category', 'categoryName', 'category_name', 'genre', 'genres', 'moviecategory', 'movieCategory', 'movieinfo']);
     if (category.isNotEmpty) {
       item['category'] = category;
-      item['genres'] = category;
+      // صفحة التفاصيل تفصل التصنيفات بالفاصلة.
+      item['genres'] = category.replaceAll('/', ', ');
+    }
+    // التقييم في StreamFlix من 5، والتطبيق يعرضه من 10.
+    final stars = double.tryParse(_text(raw, const ['movierating']));
+    if (stars != null && stars > 0 && stars <= 5) item['rating'] = double.parse((stars * 2).toStringAsFixed(1));
+    final duration = _text(raw, const ['movieduration']);
+    final hours = RegExp(r'(\d+)\s*h').firstMatch(duration)?.group(1);
+    final mins = RegExp(r'(\d+)\s*m').firstMatch(duration)?.group(1);
+    final runtime = (int.tryParse(hours ?? '') ?? 0) * 60 + (int.tryParse(mins ?? '') ?? 0);
+    if (runtime > 0) item['runtime'] = runtime;
+    final language = _text(raw, const ['movietype']);
+    if (language.isNotEmpty) item['lang'] = language;
+    final views = int.tryParse(_text(raw, const ['movieviews']));
+    if (views != null) item['views'] = views;
+    final trailer = _text(raw, const ['movietrailer']);
+    if (RegExp(r'^[A-Za-z0-9_-]{11}$').hasMatch(trailer)) {
+      item['trailers'] = <Map<String, dynamic>>[
+        <String, dynamic>{'name': 'Trailer', 'key': trailer, 'url': 'https://www.youtube.com/watch?v=$trailer'},
+      ];
     }
     return item;
   }
@@ -285,7 +303,7 @@ class StreamFlixSource {
       if (_isTv(raw) != series) continue;
       final item = _toItem(raw);
       if (item == null) continue;
-      final rawCategory = _first(raw, const ['categories', 'genres', 'genre', 'category', 'categoryName', 'category_name', 'moviecategory', 'movieCategory']);
+      final rawCategory = _first(raw, const ['categories', 'genres', 'genre', 'category', 'categoryName', 'category_name', 'moviecategory', 'movieCategory', 'movieinfo']);
       final names = <String>[];
       if (rawCategory is List) {
         for (final value in rawCategory) {
@@ -331,8 +349,13 @@ class StreamFlixSource {
       if ('${item['logo_url'] ?? ''}'.isNotEmpty) 'logo_url': item['logo_url'],
       if ('${item['backdrop_url'] ?? ''}'.isNotEmpty) 'backdrop_url': item['backdrop_url'],
       if (item['tmdb_id'] != null) 'tmdb_id': item['tmdb_id'],
+      for (final k in const ['genres', 'runtime', 'lang', 'views', 'trailers'])
+        if (item[k] != null) k: item[k],
     };
   }
+
+  /// آخر خطأ من Firebase، للتشخيص المؤقت.
+  static String lastError = '';
 
   /// قراءة مسار من Firebase: نجرب REST أولاً ثم WebSocket إن رُفض أو رجع فارغاً.
   static Future<dynamic> _firebaseGet(String path) async {
@@ -340,20 +363,23 @@ class StreamFlixSource {
       final data = await _getJson(_firebaseUri('/$path.json'));
       if (data != null) return data;
     } catch (e) {
+      lastError = 'rest: $e';
       srcLog('streamflix-rest', e);
     }
     try {
       return await _socketGet(path);
     } catch (e) {
+      lastError = 'socket: $e';
       srcLog('streamflix-socket', e);
       return null;
     }
   }
 
-  static Future<dynamic> _socketGet(String path) async {
-    final host = Uri.parse(_firebase).host;
+  static Future<dynamic> _socketGet(String path, [String? redirect]) async {
+    final original = Uri.parse(_firebase).host;
+    final host = redirect ?? original;
     final ws = await WebSocket.connect(
-      'wss://$host/.ws?v=5&ns=${host.split('.').first}',
+      'wss://$host/.ws?v=5&ns=${original.split('.').first}',
       headers: <String, dynamic>{'User-Agent': _ua},
     ).timeout(const Duration(seconds: 10));
     final done = Completer<dynamic>();
@@ -363,8 +389,24 @@ class StreamFlixSource {
 
     void handle(String text) {
       final msg = _map(jsonDecode(text));
-      if (msg['t'] != 'd') return;
       final d = _map(msg['d']);
+      if (msg['t'] == 'c') {
+        if (d['t'] == 'h') {
+          // نرسل الطلب بعد ترحيب السيرفر.
+          ws.add(jsonEncode(<String, dynamic>{
+            't': 'd',
+            'd': <String, dynamic>{
+              'r': 1,
+              'a': 'q',
+              'b': <String, dynamic>{'p': '/$path', 'h': ''},
+            },
+          }));
+        } else if (d['t'] == 'r' && redirect == null && !done.isCompleted) {
+          done.complete(_socketGet(path, '${d['d']}'));
+        }
+        return;
+      }
+      if (msg['t'] != 'd') return;
       final body = _map(d['b']);
       if (d['a'] == 'd') {
         // قد يصل المسار كاملاً أو على شكل أجزاء فرعية.
@@ -384,6 +426,7 @@ class StreamFlixSource {
           result = root;
         }
       } else if (d['r'] == 1 && !done.isCompleted) {
+        if (body['s'] != 'ok') lastError = 'firebase: ${body['s']}';
         done.complete(body['s'] == 'ok' ? result : null);
       }
     }
@@ -418,14 +461,6 @@ class StreamFlixSource {
       },
     );
     try {
-      ws.add(jsonEncode(<String, dynamic>{
-        't': 'd',
-        'd': <String, dynamic>{
-          'r': 1,
-          'a': 'q',
-          'b': <String, dynamic>{'p': '/$path', 'h': ''},
-        },
-      }));
       return await done.future.timeout(const Duration(seconds: 15));
     } finally {
       await sub.cancel();
@@ -465,6 +500,7 @@ class StreamFlixSource {
     if (hit != null && (hit[0] as int) > DateTime.now().millisecondsSinceEpoch) {
       return hit[1] as Map<int, Map<int, Map<String, dynamic>>>;
     }
+    lastError = '';
     dynamic data = await _firebaseGet('Data/$key/seasons');
     if (data == null) {
       await _loadCatalog();
@@ -479,6 +515,17 @@ class StreamFlixSource {
         const ['episode', 'episodeNumber', 'episode_number', 'episodeNo', 'episode_no', 'ep'],
       );
       if (episodes.isNotEmpty) out[s.key] = episodes;
+    }
+    // إن رُفضت قراءة كل المواسم دفعة واحدة، نقرأ كل موسم على حدة.
+    if (out.isEmpty) {
+      for (var n = 1; n <= 30; n++) {
+        final episodes = _numbered(
+          await _firebaseGet('Data/$key/seasons/$n/episodes'),
+          const ['episode', 'episodeNumber', 'episode_number', 'episodeNo', 'episode_no', 'ep'],
+        );
+        if (episodes.isEmpty) break;
+        out[n] = episodes;
+      }
     }
     if (out.isEmpty) {
       srcLog('streamflix-seasons', 'key=$key data=${data.runtimeType}');
@@ -561,17 +608,19 @@ class StreamFlixSource {
           const ['movielink', 'movieLink', 'movie_link', 'link', 'url', 'stream_url', 'streamUrl', 'play_url', 'playUrl', 'video', 'file']);
     }
     if (link.isEmpty) return const [];
-    final url = _resolveLink(link, _serverFor(series: isSeries));
-    if (url.isEmpty) return const [];
-    return <Map<String, String>>[
-      <String, String>{
+    final out = <Map<String, String>>[];
+    for (final server in _serversFor(series: isSeries)) {
+      final url = _resolveLink(link, server);
+      if (url.isEmpty || out.any((x) => x['url']!.startsWith('$url|'))) continue;
+      out.add(<String, String>{
         'url': '$url|User-Agent=${Uri.encodeComponent(_ua)}',
-        'quality': _text(rawItem, const ['quality', 'moviequality']),
+        'quality': _text(rawItem, const ['quality']),
         'id': key,
         'path': key,
         'provider': 'StreamFlix',
-      },
-    ];
+      });
+    }
+    return out;
   }
 
   static void clearCache() {
