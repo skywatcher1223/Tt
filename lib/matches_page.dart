@@ -18,7 +18,12 @@ Future<List<FootMatch>> fetchMatches() async {
     for (final offset in [if (now.hour < 3) -1, 0, 1])
       fetchDay(DateTime(now.year, now.month, now.day + offset)),
   ]);
-  return days.expand((d) => d).toList();
+  // المباراة نفسها قد ترد في يومين متتاليين، فنحذف المكرر حسب رقمها
+  final seen = <String>{};
+  return [
+    for (final m in days.expand((d) => d))
+      if (m.id.isEmpty || seen.add(m.id)) m,
+  ];
 }
 
 Future<List<FootMatch>> fetchDay(DateTime d) async {
@@ -59,6 +64,10 @@ const _noise = <String>{'hd', 'fhd', 'uhd', 'sd', '4k', '8k', 'hevc', 'h265', 'r
 /// المطابقة تامة، فلا تختلط القناة 1 بالقناة 10.
 String channelKey(String name) {
   var s = name.replaceFirst(_prefix, '').toLowerCase();
+  // الدقة ليست جزءاً من اسم القناة: (720p) (1080p)
+  s = s.replaceAll(RegExp(r'\b\d{3,4}[pi]\b'), ' ');
+  // نقرأ الاسم فقط ونتجاهل كل ما يأتي من أول قوس: «beIN Sports 1 (720p)» ← «beIN Sports 1»
+  s = s.replaceFirst(RegExp(r'(?<=\S)\s*[(\[].*$'), '');
   const digits = '٠١٢٣٤٥٦٧٨٩';
   for (var i = 0; i < 10; i++) {
     s = s.replaceAll(digits[i], '$i');
@@ -66,6 +75,8 @@ String channelKey(String name) {
   s = s.replaceAll(RegExp('[أإآ]'), 'ا').replaceAll('ة', 'ه').replaceAll('+', ' plus ');
   s = ' ${s.replaceAll(RegExp(r'[^a-z0-9\u0621-\u064A]+'), ' ').trim()} ';
   _aliases.forEach((from, to) => s = s.replaceAll(' $from ', ' $to '));
+  // «HD1» تعامل مثل «HD 1»
+  s = s.replaceAllMapped(RegExp(r' (fhd|uhd|hd|sd)(\d+) '), (m) => ' ${m[1]} ${m[2]} ');
   return s
       .split(' ')
       .where((w) => w.isNotEmpty && !_noise.contains(w))
