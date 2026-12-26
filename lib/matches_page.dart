@@ -101,6 +101,49 @@ const _leagueChannels = <String, List<String>>{
 List<String> fallbackChannels(String league) =>
     _leagueChannels[league.replaceAll(RegExp('[أإآ]'), 'ا').trim()] ?? const [];
 
+// ---------------- القنوات من صفحة المباراة في ysscores ----------------
+// قائمة المباريات ترجع channel_commm فارغة، لكن صفحة المباراة تعرض «Channel».
+/// يرجع قائمة فارغة عند أي خطأ، فتُستعمل القنوات الاحتياطية.
+Future<List<String>> fetchMatchChannels(String id) async {
+  if (id.isEmpty) return const [];
+  try {
+    final r = await http.get(
+      Uri.parse('https://www.ysscores.com/en/match/$id/match'),
+      headers: const {'User-Agent': 'Mozilla/5.0 (Linux; Android 10) Mobile'},
+    ).timeout(const Duration(seconds: 8));
+    if (r.statusCode != 200) return const [];
+    return parseMatchChannels(utf8.decode(r.bodyBytes, allowMalformed: true));
+  } catch (_) {
+    return const [];
+  }
+}
+
+List<String> parseMatchChannels(String html) {
+  final lines = html
+      .replaceAll(RegExp(r'<(script|style)\b.*?</\1>', caseSensitive: false, dotAll: true), '\n')
+      .replaceAll(RegExp(r'<[^>]*>'), '\n')
+      .replaceAll('&amp;', '&')
+      .replaceAll('&#43;', '+')
+      .split('\n')
+      .map((l) => l.trim())
+      .where((l) => l.isNotEmpty)
+      .toList();
+  const stop = {'Commentator', 'Match Time', 'Match Date', 'Fan poll'};
+  final found = <String>{};
+  for (var i = 0; i < lines.length; i++) {
+    if (lines[i] != 'Channel') continue;
+    final values = <String>[];
+    var j = i + 1;
+    while (j < lines.length && values.length < 6 && !stop.contains(lines[j])) {
+      values.add(lines[j++]);
+    }
+    // بلا علامة نهاية واضحة: نأخذ السطر الأول فقط
+    final ended = j < lines.length && stop.contains(lines[j]);
+    found.addAll((ended ? values : values.take(1)).where((v) => v.length <= 40));
+  }
+  return found.toList();
+}
+
 typedef PlayChannel = void Function(Map<String, dynamic> channel);
 
 /// تبويب المباريات: تحميل، خطأ، ثم القائمة.
@@ -164,6 +207,7 @@ class _MatchesTabState extends State<MatchesTab> {
 enum MatchStatus { live, upcoming, finished }
 
 class FootMatch {
+  final String id; // match_id في ysscores
   final String league, home, away;
   final String? homeLogo, awayLogo, score;
   final DateTime kickoff;
@@ -171,6 +215,7 @@ class FootMatch {
   final List<String> channels; // أسماء القنوات الناقلة، للعرض فقط
 
   const FootMatch({
+    this.id = '',
     required this.league,
     required this.home,
     required this.away,
@@ -196,6 +241,7 @@ class FootMatch {
     String? logo(Object? file) =>
         (kLogoBase.isEmpty || file == null) ? null : '$kLogoBase$file';
     return FootMatch(
+      id: '${j['match_id'] ?? ''}',
       league: '${j['championship']?['title'] ?? ''}',
       home: '${j['home_team']?['title'] ?? ''}',
       away: '${j['away_team']?['title'] ?? ''}',
@@ -411,13 +457,15 @@ class _MatchCard extends StatelessWidget {
       builder: (_) => const PopScope(canPop: false, child: _Searching()),
     );
     final navigator = Navigator.of(context, rootNavigator: true);
+    final fromPage = m.channels.isEmpty ? fetchMatchChannels(m.id) : Future.value(m.channels);
     await Future<void>.delayed(const Duration(milliseconds: 1200));
+    final announced = await fromPage;
     navigator.pop();
     if (!context.mounted) return;
     // المتوفرة أولاً
-    final guessed = m.channels.isEmpty;
+    final guessed = announced.isEmpty;
     final results = [
-      for (final n in (guessed ? fallbackChannels(m.league) : m.channels)) (n, findChannels(n, channels)),
+      for (final n in (guessed ? fallbackChannels(m.league) : announced)) (n, findChannels(n, channels)),
     ];
     // الاحتياطية: نعرض فقط الموجودة فعلاً في قنوات التطبيق
     if (guessed) results.removeWhere((r) => r.$2.isEmpty);
