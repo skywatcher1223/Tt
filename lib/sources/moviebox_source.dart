@@ -345,39 +345,95 @@ class MovieBoxSource {
     return out;
   }
 
+  // MovieBox لا يضع seasons دائمًا في المسار نفسه؛ قد تكون داخل
+  // data.resource أو data.subject.resource أو داخل غلاف إضافي.
+  static List _findSeasonList(dynamic value, [int depth = 0]) {
+    if (depth > 9) return const [];
+    if (value is Map) {
+      final direct = value['seasons'];
+      if (direct is List && direct.isNotEmpty) return direct;
+      // جرّب الحاويات المتوقعة أولًا قبل البحث العام.
+      for (final key in const ['resource', 'subject', 'data', 'detail', 'result']) {
+        final found = _findSeasonList(value[key], depth + 1);
+        if (found.isNotEmpty) return found;
+      }
+      for (final child in value.values) {
+        final found = _findSeasonList(child, depth + 1);
+        if (found.isNotEmpty) return found;
+      }
+    } else if (value is List) {
+      for (final child in value) {
+        final found = _findSeasonList(child, depth + 1);
+        if (found.isNotEmpty) return found;
+      }
+    }
+    return const [];
+  }
+
+  static Future<Map<String, dynamic>?> _fallbackDetail(String path) async {
+    try {
+      final encoded = Uri.encodeQueryComponent(path);
+      final root = await _get(
+        '$_playApi/wefeed-h5-bff/web/subject/detail?detailPath=$encoded',
+        {..._baseHeaders(), 'Referer': 'https://123movienow.cc/'},
+      );
+      final payload = root is Map && root['data'] is Map ? root['data'] : root;
+      if (payload is Map && _findSeasonList(payload).isNotEmpty) {
+        final result = Map<String, dynamic>.from(payload);
+        _detailCache[path] = result;
+        return result;
+      }
+    } catch (e) {
+      srcLog('d-seasons-fallback', e);
+    }
+    return null;
+  }
+
+  static List<int> _episodeNumbers(Map season) {
+    final result = <int>{};
+    final all = season['allEp'];
+    if (all is List) {
+      for (final item in all) {
+        final raw = item is Map ? txt(item, ['ep', 'episode', 'episodeNumber', 'number', 'id']) : '$item';
+        final n = int.tryParse(raw);
+        if (n != null && n > 0) result.add(n);
+      }
+    } else if (all != null && '$all'.trim().isNotEmpty) {
+      for (final item in '$all'.split(RegExp(r'[,;\s]+'))) {
+        final n = int.tryParse(item.trim());
+        if (n != null && n > 0) result.add(n);
+      }
+    }
+    if (result.isEmpty) {
+      var max = int.tryParse(txt(season, ['maxEp', 'episodeCount', 'totalEpisodes'])) ?? 0;
+      if (max > 500) max = 500;
+      for (var n = 1; n <= max; n++) {
+        result.add(n);
+      }
+    }
+    return result.toList()..sort();
+  }
+
   static Future<List<Map<String, dynamic>>> seasons(String id) async {
     final path = _pathOf(id);
-    final d = await _detailRoot(path);
+    var d = await _detailRoot(path);
+    var list = _findSeasonList(d);
+    // إذا أعاد endpoint الأساسي بيانات العنوان دون المواسم، جرّب web BFF أيضًا.
+    if (list.isEmpty) {
+      final fallback = await _fallbackDetail(path);
+      if (fallback != null) {
+        d = fallback;
+        list = _findSeasonList(d);
+      }
+    }
     final subject = _subjectOf({'data': d}) ?? <String, dynamic>{};
-    dynamic res = subject['resource'] ?? d['resource'];
-    final list = res is Map && res['seasons'] is List ? res['seasons'] as List : const [];
     final logo = _img(subject['cover']);
     final out = <Map<String, dynamic>>[];
-    for (final s in list) {
-      if (s is! Map) continue;
-      final se = int.tryParse(txt(s, ['se', 'season', 'seasonNumber']));
-      if (se == null || se < 1) continue;
-      final eps = <int>[];
-      final allValue = s['allEp'];
-      if (allValue is List) {
-        for (final x in allValue) {
-          final n = int.tryParse('$x');
-          if (n != null && n > 0) eps.add(n);
-        }
-      } else if (allValue != null && '$allValue'.trim().isNotEmpty) {
-        for (final x in '$allValue'.split(',')) {
-          final n = int.tryParse(x.trim());
-          if (n != null && n > 0) eps.add(n);
-        }
-      }
-      if (eps.isEmpty) {
-        var last = int.tryParse(txt(s, ['maxEp'])) ?? 0;
-        if (last > 500) last = 500;
-        for (var n = 1; n <= last; n++) {
-          eps.add(n);
-        }
-      }
-      eps.sort();
+    for (final rawSeason in list) {
+      if (rawSeason is! Map) continue;
+      final se = int.tryParse(txt(rawSeason, ['se', 'season', 'seasonNumber'])) ?? 1;
+      if (se < 1) continue;
+      final eps = _episodeNumbers(rawSeason);
       if (eps.isEmpty) continue;
       out.add({
         'season': se,
