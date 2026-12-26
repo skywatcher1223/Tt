@@ -13,11 +13,10 @@ class MovieBoxSource {
   static const String _ua =
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
   static const String _mainUrl = 'https://themoviebox.org';
-  static const String _playReferer = 'https://themoviebox.org/spa/videoPlayPage/';
+  static const String _playReferer = 'https://123movienow.cc/spa/videoPlayPage/movies/';
 
-  static String get _api => (SourceConfig.base('d') ?? 'https://h5-api.aoneroom.com/').replaceFirst(RegExp(r'/+$'), '');
-  // يقبل إعداد السيرفر سواء كان عنوان المضيف فقط أو عنوان BFF كاملاً.
-  static String get _bff => _api.endsWith('/wefeed-h5api-bff') ? _api : '$_api/wefeed-h5api-bff';
+  static String get _api => SourceConfig.base('d') ?? 'https://h5-api.aoneroom.com/';
+  static String get _bff => '${_api}wefeed-h5api-bff';
 
   static bool owns(String id) => id.startsWith(prefix);
 
@@ -48,9 +47,8 @@ class MovieBoxSource {
   }
 
   static Map<String, String> _baseHeaders() => {
-        'Accept': 'application/json, text/plain, */*',
+        'Accept': 'application/json',
         'User-Agent': _ua,
-        'Origin': _mainUrl,
         'X-Client-Info': '{"timezone":"Asia/Jakarta"}',
       };
 
@@ -117,23 +115,11 @@ class MovieBoxSource {
     return '';
   }
 
-  // MovieBox لا يعتمد subjectType=2 للمسلسلات بشكل ثابت:
-  // 3 يدل غالباً على مسلسل، و2 قد يكون أنمي أو مسلسل (مثل Lupin)
-  // عندما يحتوي updateInfo.maxSe أو seasons.
-  static bool _isSeriesItem(Map o) {
-    final type = int.tryParse('${o['subjectType'] ?? o['subject_type'] ?? 0}') ?? 0;
-    final update = o['updateInfo'] is Map ? o['updateInfo'] as Map : const {};
-    final maxSe = int.tryParse('${update['maxSe'] ?? o['maxSe'] ?? 0}') ?? 0;
-    final seasons = o['seasons'];
-    return type == 3 || maxSe > 0 || o['isSeries'] == true ||
-        (seasons is List && seasons.isNotEmpty);
-  }
-
   static Map<String, dynamic>? _item(Map o, {bool? series}) {
     final path = txt(o, ['detailPath']);
     final title = txt(o, ['title', 'name']);
     if (path.isEmpty || title.isEmpty || !_pathRe.hasMatch(path)) return null;
-    final isSeries = series ?? _isSeriesItem(o);
+    final isSeries = series ?? ('${o['subjectType']}' == '2');
     return mkItem(
       id: '$prefix$path',
       name: title,
@@ -181,9 +167,11 @@ class MovieBoxSource {
           .post(
             Uri.parse('$_bff/subject/search'),
             headers: {
-              ..._siteHeaders(),
+              ..._baseHeaders(),
               'Content-Type': 'application/json',
               'Authorization': 'Bearer $token',
+              'X-Request-Lang': 'en',
+              'Referer': '$_mainUrl/',
             },
             body: jsonEncode({'keyword': q.trim(), 'page': page, 'perPage': 28, 'subjectType': 0}),
           )
@@ -365,22 +353,10 @@ class MovieBoxSource {
 
   // ───────── التشغيل ─────────
 
-  static String _playHeaders(String referer) =>
-      '|Referer=${Uri.encodeComponent(referer)}&User-Agent=${Uri.encodeComponent(_ua)}';
-
-  static bool _isSeries(Map? subject, [Map? detail]) {
-    if (subject == null) return false;
-    final type = int.tryParse(txt(subject, ['subjectType', 'subject_type'])) ?? 0;
-    final update = subject['updateInfo'] is Map ? subject['updateInfo'] as Map : const {};
-    final maxSe = int.tryParse('${update['maxSe'] ?? subject['maxSe'] ?? 0}') ?? 0;
-    final resource = detail != null && detail['resource'] is Map
-        ? detail['resource'] as Map
-        : const {};
-    final seasons = resource['seasons'] ?? subject['seasons'];
-    return type == 3 || maxSe > 0 || subject['isSeries'] == true ||
-        (seasons is List && seasons.isNotEmpty);
+  static String _playHeaders(String path, String subjectId, String se, String ep) {
+    final ref = '$_playReferer$path?id=$subjectId&type=/movie/detail&detailSe=$se&detailEp=$ep&lang=en';
+    return '|Referer=${Uri.encodeComponent(ref)}&User-Agent=${Uri.encodeComponent(_ua)}';
   }
-
 
   /// روابط التشغيل [{url, quality}]؛ الرابط يحمل ترويسات Referer/User-Agent بأسلوب Kodi ويفهمها المشغّل.
   static final Map<String, List<Object>> _streamCache = <String, List<Object>>{}; // id -> [انتهاء، الروابط]
@@ -410,33 +386,28 @@ class MovieBoxSource {
       ep = p[2];
     }
     final path = _pathOf(id);
-    final detailData = await _detailRoot(path);
-    final subject = (detailData['subject'] as Map?) ?? const {};
+    final subject = ((await _detailRoot(path))['subject'] as Map?) ?? const {};
     final ids = <String>[
       txt(subject, ['subjectId']),
       for (final d in (subject['dubs'] is List ? subject['dubs'] as List : const []))
         if (d is Map) txt(d, ['subjectId']),
     ].where((e) => e.isNotEmpty).toSet().toList();
 
-    final isSeries = _isSeries(subject, detailData);
     final configs = <List<String>>[
       [se, ep],
-      if (isSeries && se == '0' && ep == '0') ['1', '1']
-      else if (isSeries && (se != '0' || ep != '0')) ['0', '0'],
+      if (se == '0' && ep == '0') ['1', '1'] else ['0', '0'],
     ];
     for (final sid in ids) {
       for (final cfg in configs) {
         try {
-          final media = isSeries ? 'series' : 'movies';
-          final detailType = isSeries ? '/tv/detail' : '/movie/detail';
-          final ref = '$_playReferer$media/$path?id=$sid&type=$detailType&detailSe=${cfg[0]}&detailEp=${cfg[1]}&lang=en';
+          final ref = '$_playReferer$path?id=$sid&type=/movie/detail&detailSe=${cfg[0]}&detailEp=${cfg[1]}&lang=en';
           final root = await _get(
             '$_bff/subject/play?subjectId=${Uri.encodeComponent(sid)}&se=${cfg[0]}&ep=${cfg[1]}'
             '&detailPath=${Uri.encodeComponent(path)}&streamSignType=0',
-            {..._siteHeaders(), 'X-Vip-Restrict': '0', 'Referer': ref},
+            {..._baseHeaders(), 'X-Vip-Restrict': '0', 'Referer': ref},
           );
           final data = root is Map ? root['data'] : null;
-          if (data is! Map) continue;
+          if (data is! Map || data['hasResource'] != true) continue;
           final out = <Map<String, String>>[];
           for (final kind in const ['streams', 'hls', 'dash']) {
             if (data[kind] is! List) continue;
@@ -445,7 +416,7 @@ class MovieBoxSource {
               final u = txt(st, ['url']);
               if (!u.startsWith('https://')) continue;
               final q = txt(st, ['resolutions']);
-              out.add({'url': u + _playHeaders(ref), 'quality': q.isEmpty ? 'Auto' : q, 'id': txt(st, ['id']), 'sid': sid, 'se': cfg[0], 'ep': cfg[1], 'path': path, 'series': isSeries ? '1' : '0'});
+              out.add({'url': u + _playHeaders(path, sid, cfg[0], cfg[1]), 'quality': q.isEmpty ? 'Auto' : q, 'id': txt(st, ['id']), 'sid': sid, 'se': cfg[0], 'ep': cfg[1]});
             }
           }
           if (out.isNotEmpty) return out;
@@ -464,15 +435,12 @@ class MovieBoxSource {
     final path = _pathOf(id);
     final first = st.firstWhere((s) => (s['id'] ?? '').isNotEmpty, orElse: () => st.first);
     if ((first['id'] ?? '').isEmpty) return const [];
-    final isSeries = first['series'] == '1';
-    final media = isSeries ? 'series' : 'movies';
-    final detailType = isSeries ? '/tv/detail' : '/movie/detail';
     final ref =
-        '$_playReferer$media/$path?id=${first['sid']}&type=$detailType&detailSe=${first['se']}&detailEp=${first['ep']}&lang=en';
+        '$_playReferer$path?id=${first['sid']}&type=/movie/detail&detailSe=${first['se']}&detailEp=${first['ep']}&lang=en';
     final root = await _get(
       '$_bff/subject/caption?format=MP4&id=${Uri.encodeComponent(first['id']!)}'
       '&subjectId=${Uri.encodeComponent(first['sid']!)}&detailPath=${Uri.encodeComponent(path)}',
-      {..._siteHeaders(), 'X-Vip-Restrict': '0', 'Referer': ref},
+      {..._baseHeaders(), 'X-Vip-Restrict': '0', 'Referer': ref},
     );
     final data = root is Map ? root['data'] : null;
     final caps = data is Map && data['captions'] is List ? data['captions'] as List : const [];
