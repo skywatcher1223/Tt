@@ -86,6 +86,21 @@ List<Map<String, dynamic>> findChannels(String broadcaster, List<Map<String, dyn
   return [...found.where((c) => rank(c) == 0), ...found.where((c) => rank(c) == 1)];
 }
 
+// ---------------- قنوات احتياطية حسب البطولة (منطقة MENA) ----------------
+// تُستعمل فقط إذا لم يرسل السيرفر أي قناة. للإضافة: سطر جديد باسم البطولة.
+const _beinMain = ['beIN Sports 1', 'beIN Sports 2', 'beIN Sports Premium 1', 'beIN Sports Premium 2'];
+const _leagueChannels = <String, List<String>>{
+  'الدوري الانجليزي': _beinMain,
+  'الدوري الانجليزي الممتاز': _beinMain,
+  'الدوري الاسباني': _beinMain,
+  'الدوري الفرنسي': _beinMain,
+  'دوري ابطال اوروبا': _beinMain,
+};
+
+/// مطابقة تامة لاسم البطولة، فلا تختلط بدوري الدرجة الثانية مثلاً.
+List<String> fallbackChannels(String league) =>
+    _leagueChannels[league.replaceAll(RegExp('[أإآ]'), 'ا').trim()] ?? const [];
+
 typedef PlayChannel = void Function(Map<String, dynamic> channel);
 
 /// تبويب المباريات: تحميل، خطأ، ثم القائمة.
@@ -400,7 +415,12 @@ class _MatchCard extends StatelessWidget {
     navigator.pop();
     if (!context.mounted) return;
     // المتوفرة أولاً
-    final results = [for (final n in m.channels) (n, findChannels(n, channels))];
+    final guessed = m.channels.isEmpty;
+    final results = [
+      for (final n in (guessed ? fallbackChannels(m.league) : m.channels)) (n, findChannels(n, channels)),
+    ];
+    // الاحتياطية: نعرض فقط الموجودة فعلاً في قنوات التطبيق
+    if (guessed) results.removeWhere((r) => r.$2.isEmpty);
     final sorted = [...results.where((r) => r.$2.isNotEmpty), ...results.where((r) => r.$2.isEmpty)];
     final picked = await showDialog<Map<String, dynamic>>(
       context: context,
@@ -419,7 +439,12 @@ class _MatchCard extends StatelessWidget {
               const Text('اختر قناة',
                   style: TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w900)),
               const SizedBox(height: 18),
-              if (m.channels.isEmpty)
+              if (guessed && results.isNotEmpty)
+                const Padding(
+                  padding: EdgeInsets.only(bottom: 12),
+                  child: Text('قنوات محتملة حسب البطولة، وليست مؤكدة.', style: TextStyle(color: kMuted)),
+                ),
+              if (results.isEmpty)
                 const Padding(
                   padding: EdgeInsets.only(bottom: 12),
                   child: Text('لم تُعلن القناة الناقلة بعد.', style: TextStyle(color: kMuted)),
