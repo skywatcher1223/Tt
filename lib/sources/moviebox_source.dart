@@ -38,7 +38,7 @@ class MovieBoxSource {
 
   // ───────── تحويل العناصر ─────────
 
-  static final RegExp _pathRe = RegExp(r'^[A-Za-z0-9._~\-]+$');
+  static final RegExp _pathRe = RegExp(r'^[\p{L}\p{N}._~-]+$', unicode: true);
 
   static String _img(dynamic v) {
     final s = (v is Map ? txt(v, ['url']) : '$v').trim();
@@ -118,11 +118,24 @@ class MovieBoxSource {
       });
       return _items(_backendItems(root['results']), series: series);
     }
-    if (page > 1) return const [];
-    final root = await _home();
-    final found = <Map>[];
-    _collect(root is Map ? (root['data'] ?? root) : root, found);
-    return _items(found).where((m) => (m['kind'] == 'series') == series).toList();
+    // الصفحة الرئيسية قد تُرجع بيانات خاماً لا تحتوي detailPath بالشكل
+    // الذي يحتاجه التطبيق؛ لذلك نعتمد قوائم التصنيفات من Backend كمسار أساسي.
+    // هذا يدعم الصفحات التالية أيضاً بدلاً من إرجاع قائمة فارغة بعد الصفحة الأولى.
+    final rows = _rankings.where((r) => r[2] == series).toList();
+    final batches = await Future.wait(rows.map((r) async {
+      try {
+        return await rankingPage(r[1] as String, series, page, per: 24);
+      } catch (e) {
+        srcLog('d-catalog-${r[1]}', e);
+        return <Map<String, dynamic>>[];
+      }
+    }));
+    final seen = <String>{};
+    return [
+      for (final batch in batches)
+        for (final item in batch)
+          if (seen.add('${item['id']}')) item,
+    ];
   }
 
   // الصفحة الرئيسية تُجلب مرة كل 5 دقائق وتُستخدم للكتالوج والصفوف معًا.
