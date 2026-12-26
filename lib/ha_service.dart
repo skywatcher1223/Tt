@@ -319,8 +319,7 @@ class HaService {
       if (hit != null && (hit[0] as int) > now) return hit[1] as Map<String, dynamic>;
     }
     final r = await _vodFetch(kind: kind, cat: cat, q: q, page: page, limit: limit, sort: sort, year: year, lang: lang, minRating: minRating, genre: genre);
-    // لا نحفظ النتيجة الفارغة، وإلا أعاد زر «إعادة المحاولة» نفس الفراغ لمدة 3 دقائق
-    if (q.trim().isEmpty && r['success'] == true && r['data'] is List && (r['data'] as List).isNotEmpty) {
+    if (q.trim().isEmpty && r['success'] == true) {
       if (_vodCache.length >= 40) _vodCache.remove(_vodCache.keys.first);
       _vodCache[key] = <Object>[now + 180000, r];
     }
@@ -368,22 +367,10 @@ class HaService {
     }
     final serverData = serverOk && base['data'] is List ? base['data'] as List : const [];
     final serverTotal = serverOk ? ((base['total'] as num?)?.toInt() ?? serverData.length) : 0;
-    var merged = <dynamic>[...serverData, ...extra];
-    // احتياط: إن لم يرجع السيرفر ولا المصادر شيئاً، نعرض محتوى صفوف الرئيسية
-    final noFilters = q.isEmpty && cat.isEmpty && year == 0 && lang.isEmpty && minRating == 0 && genre.isEmpty;
-    if (merged.isEmpty && page == 1 && noFilters && kind.isNotEmpty) {
-      try {
-        final rows = await VodSources.rows(kind: kind, per: 30);
-        merged = <dynamic>[
-          for (final row in rows)
-            if (row['items'] is List) ...(row['items'] as List),
-        ];
-      } catch (_) {}
-    }
     return <String, dynamic>{
       ...base,
       'success': true,
-      'data': _tidy(VodSources.dedupe(merged)),
+      'data': _tidy(VodSources.dedupe(<dynamic>[...serverData, ...extra])),
       'total': serverTotal,
       // هل توجد صفحة أخرى؟ إما عند السيرفر، أو لأن المصادر الخارجية ما زالت تُرجع نتائج
       'has_more': extra.isNotEmpty || (serverOk && page * limit < serverTotal),
