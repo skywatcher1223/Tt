@@ -13,11 +13,11 @@ class MovieBoxSource {
   static const String _ua =
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
   static const String _mainUrl = 'https://themoviebox.org';
-  static const String _playApi = 'https://h5.aoneroom.com';
-  static const String _playReferer = 'https://123movienow.cc/spa/videoPlayPage/movies/';
+  static const String _playReferer = 'https://themoviebox.org/spa/videoPlayPage/';
 
-  static String get _api => SourceConfig.base('d') ?? 'https://h5-api.aoneroom.com/';
-  static String get _bff => '${_api}wefeed-h5api-bff';
+  static String get _api => (SourceConfig.base('d') ?? 'https://h5-api.aoneroom.com/').replaceFirst(RegExp(r'/+$'), '');
+  // يقبل إعداد السيرفر سواء كان عنوان المضيف فقط أو عنوان BFF كاملاً.
+  static String get _bff => _api.endsWith('/wefeed-h5api-bff') ? _api : '$_api/wefeed-h5api-bff';
 
   static bool owns(String id) => id.startsWith(prefix);
 
@@ -37,7 +37,6 @@ class MovieBoxSource {
 
   static final http.Client _c = http.Client();
   static String? _bearer;
-  static int _bearerUntil = 0;
   static final Map<String, Map<String, dynamic>> _detailCache = <String, Map<String, dynamic>>{};
 
   // ───────── شبكة ─────────
@@ -49,19 +48,17 @@ class MovieBoxSource {
   }
 
   static Map<String, String> _baseHeaders() => {
-        'Accept': 'application/json',
-        'Content-Type': 'application/json',
-        'X-Client-Info': '{"timezone":"Asia/Jakarta"}',
-        'X-Request-Lang': 'en',
-        'x-site-domain': '',
-        'Referer': '$_mainUrl/',
-        'Origin': _mainUrl,
+        'Accept': 'application/json, text/plain, */*',
         'User-Agent': _ua,
+        'Origin': _mainUrl,
+        'X-Client-Info': '{"timezone":"Asia/Jakarta"}',
       };
 
   static Map<String, String> _siteHeaders() => {
         ..._baseHeaders(),
+        'X-Request-Lang': 'en',
         'X-Client-Token': _clientToken(),
+        'Referer': '$_mainUrl/',
       };
 
   static Future<dynamic> _json(http.Response r) async {
@@ -74,7 +71,7 @@ class MovieBoxSource {
     Object? last;
     for (var i = 0; i < tries; i++) {
       try {
-        final r = await _c.get(Uri.parse(url), headers: headers).timeout(const Duration(seconds: 30));
+        final r = await _c.get(Uri.parse(url), headers: headers).timeout(const Duration(seconds: 10));
         if (r.statusCode >= 500 && i + 1 < tries) {
           await Future<void>.delayed(const Duration(milliseconds: 500));
           continue;
@@ -90,30 +87,23 @@ class MovieBoxSource {
   }
 
   /// التوكن يأتي في ترويسة x-user من استجابة الصفحة الرئيسية (يحتاجه البحث فقط).
-  /// التوكن يأتي من x-user في bootstrap، وصلاحيته قصيرة مثل جلسة الويب.
-  static Future<String> _token({bool force = false}) async {
-    if (!force && _bearer != null && _bearer!.isNotEmpty &&
-        DateTime.now().millisecondsSinceEpoch < _bearerUntil) {
-      return _bearer!;
-    }
+  static Future<String> _token() async {
+    if (_bearer != null && _bearer!.isNotEmpty) return _bearer!;
     final r = await _c
-        .get(Uri.parse('$_bff/home?host=themoviebox.org'),
-            headers: {..._siteHeaders(), 'Authorization': ''})
-        .timeout(const Duration(seconds: 20));
-    if (r.statusCode != 200) throw Exception('Bootstrap HTTP ${r.statusCode}');
+        .get(Uri.parse('$_bff/home?host=themoviebox.org'), headers: {..._siteHeaders(), 'Authorization': ''})
+        .timeout(const Duration(seconds: 10));
+    if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}');
     final raw = (r.headers['x-user'] ?? '').trim();
-    var token = '';
+    var t = raw;
     try {
-      final value = jsonDecode(raw);
-      if (value is Map) token = '${value['token'] ?? value['accessToken'] ?? ''}';
-      if (value is String) token = value;
+      final p = jsonDecode(raw);
+      if (p is Map) t = '${p['token'] ?? p['accessToken'] ?? ''}';
+      if (p is String) t = p;
     } catch (_) {
-      token = raw.toLowerCase().startsWith('bearer ') ? raw.substring(7).trim() : raw;
+      if (raw.toLowerCase().startsWith('bearer ')) t = raw.substring(7).trim();
     }
-    if (token.isEmpty) throw Exception('MovieBox bootstrap: token absent');
-    _bearer = token;
-    _bearerUntil = DateTime.now().millisecondsSinceEpoch + 25 * 60 * 1000;
-    return token;
+    if (t.isEmpty) throw Exception('no token');
+    return _bearer = t;
   }
 
   // ───────── تحويل العناصر ─────────
@@ -127,21 +117,23 @@ class MovieBoxSource {
     return '';
   }
 
+  // MovieBox لا يعتمد subjectType=2 للمسلسلات بشكل ثابت:
+  // 3 يدل غالباً على مسلسل، و2 قد يكون أنمي أو مسلسل (مثل Lupin)
+  // عندما يحتوي updateInfo.maxSe أو seasons.
+  static bool _isSeriesItem(Map o) {
+    final type = int.tryParse('${o['subjectType'] ?? o['subject_type'] ?? 0}') ?? 0;
+    final update = o['updateInfo'] is Map ? o['updateInfo'] as Map : const {};
+    final maxSe = int.tryParse('${update['maxSe'] ?? o['maxSe'] ?? 0}') ?? 0;
+    final seasons = o['seasons'];
+    return type == 3 || maxSe > 0 || o['isSeries'] == true ||
+        (seasons is List && seasons.isNotEmpty);
+  }
+
   static Map<String, dynamic>? _item(Map o, {bool? series}) {
     final path = txt(o, ['detailPath']);
     final title = txt(o, ['title', 'name']);
     if (path.isEmpty || title.isEmpty || !_pathRe.hasMatch(path)) return null;
-
-    // قيم المصدر: 1 = فيلم، 2 = أنمي، 3 = مسلسل تلفزيوني.
-    // لا نخلط الأنمي مع الأفلام أو المسلسلات.
-    final type = int.tryParse('${o['subjectType'] ?? o['subject_type'] ?? ''}');
-    // لا نعرض عناصر الرفوف/التصنيفات كأنها أفلام. MovieBox يميز
-    // الأعمال القابلة للعرض بالنوع 1 (فيلم) أو 3 (مسلسل)؛ أما
-    // عناصر الرفوف والأنواع الأخرى فلا تدخل شبكة الأفلام والمسلسلات.
-    if (type != 1 && type != 3) return null;
-    if (series != null && (series ? type != 3 : type != 1)) return null;
-    final isSeries = type == 3;
-
+    final isSeries = series ?? _isSeriesItem(o);
     return mkItem(
       id: '$prefix$path',
       name: title,
@@ -184,43 +176,22 @@ class MovieBoxSource {
   /// صفحة من الكتالوج: بحث إن وُجد q، وإلا الصفحة الرئيسية مفلترة بالنوع.
   static Future<List<Map<String, dynamic>>> catalog({required bool series, String q = '', int page = 1}) async {
     if (q.trim().isNotEmpty) {
-      Future<dynamic> searchWith(String token) => _c.post(
+      final token = await _token();
+      final r = await _c
+          .post(
             Uri.parse('$_bff/subject/search'),
             headers: {
-              ..._baseHeaders(),
+              ..._siteHeaders(),
+              'Content-Type': 'application/json',
               'Authorization': 'Bearer $token',
-              'Referer': '$_mainUrl/',
             },
-            body: jsonEncode({
-              'keyword': q.trim(),
-              'page': page,
-              'perPage': 28,
-              'subjectType': 0,
-            }),
-          ).timeout(const Duration(seconds: 25)).then(_json);
-
-      dynamic root;
-      try {
-        root = await searchWith(await _token());
-      } catch (e) {
-        final msg = '$e';
-        if (msg.contains('HTTP 401') || msg.contains('HTTP 441')) {
-          root = await searchWith(await _token(force: true));
-        } else {
-          rethrow;
-        }
-      }
-      if (root is Map && (root['code'] == 401 || root['code'] == '401' ||
-          root['code'] == 441 || root['code'] == '441')) {
-        root = await searchWith(await _token(force: true));
-      }
+            body: jsonEncode({'keyword': q.trim(), 'page': page, 'perPage': 28, 'subjectType': 0}),
+          )
+          .timeout(const Duration(seconds: 10));
+      final root = await _json(r);
       final data = root is Map ? root['data'] : null;
-      final list = data is Map
-          ? (data['items'] ?? data['subjectList'] ?? data['list'])
-          : null;
-      return _items(list is List ? list : const [])
-          .where((m) => (m['kind'] == 'series') == series)
-          .toList();
+      final list = data is Map && data['items'] is List ? data['items'] as List : const [];
+      return _items(list).where((m) => (m['kind'] == 'series') == series).toList();
     }
     if (page > 1) return const [];
     final root = await _home();
@@ -320,52 +291,17 @@ class MovieBoxSource {
   static Future<Map<String, dynamic>> _detailRoot(String path) async {
     final hit = _detailCache[path];
     if (hit != null) return hit;
-    final encoded = Uri.encodeComponent(path);
-    Map<String, dynamic>? primary;
-    Object? primaryError;
-    try {
-      final root = await _get('$_bff/detail?detailPath=$encoded', _siteHeaders());
-      final data = root is Map ? root['data'] : null;
-      if (data is Map && _findSubject(data).isNotEmpty) {
-        primary = Map<String, dynamic>.from(data);
-      }
-    } catch (e) {
-      primaryError = e;
-    }
-    if (primary == null) {
-      try {
-        final fallback = await _get(
-          '$_playApi/wefeed-h5-bff/web/subject/detail?detailPath=$encoded',
-          {..._baseHeaders(), 'Referer': 'https://123movienow.cc/'},
-        );
-        final data = fallback is Map ? fallback['data'] : null;
-        if (data is Map && _findSubject(data).isNotEmpty) {
-          primary = Map<String, dynamic>.from(data);
-        } else {
-          throw const FormatException('detail fallback has no subject');
-        }
-      } catch (e) {
-        throw Exception('MovieBox detail failed; primary=$primaryError; fallback=$e');
-      }
-    }
-    final result = primary;
-    if (result == null) throw const FormatException('detail response has no subject/resource');
+    final root = await _get('$_bff/detail?detailPath=${Uri.encodeComponent(path)}', _siteHeaders());
+    final data = root is Map ? root['data'] : null;
+    if (data is! Map) throw const FormatException('no data');
     if (_detailCache.length >= 40) _detailCache.remove(_detailCache.keys.first);
-    return _detailCache[path] = result;
-  }
-
-  static Map _findSubject(dynamic root) {
-    if (root is! Map) return const {};
-    final data = root['data'] is Map ? root['data'] as Map : root;
-    if (data['subject'] is Map) return data['subject'] as Map;
-    if (data['resource'] is Map) return data;
-    return const {};
+    return _detailCache[path] = Map<String, dynamic>.from(data);
   }
 
   static Future<Map<String, dynamic>> detail(String id) async {
     final d = await _detailRoot(_pathOf(id));
-    final s = d['subject'] is Map ? d['subject'] as Map : d;
-    if (s.isEmpty) throw const FormatException('no subject');
+    final s = d['subject'];
+    if (s is! Map) throw const FormatException('no subject');
     final out = <String, dynamic>{};
     final plot = txt(s, ['description']);
     if (plot.isNotEmpty) out['plot'] = plot;
@@ -385,7 +321,7 @@ class MovieBoxSource {
     final d = await _detailRoot(path);
     final res = d['resource'];
     final list = res is Map && res['seasons'] is List ? res['seasons'] as List : const [];
-    final subject = _findSubject(d);
+    final subject = d['subject'] is Map ? d['subject'] as Map : const {};
     final logo = _img(subject['cover']);
     final out = <Map<String, dynamic>>[];
     for (final s in list) {
@@ -393,19 +329,13 @@ class MovieBoxSource {
       final se = int.tryParse('${s['se']}');
       if (se == null || se < 1) continue;
       final eps = <int>[];
-      final allEp = s['allEp'];
-      if (allEp is List) {
-        for (final value in allEp) {
-          final n = int.tryParse('$value');
+      final all = txt(s, ['allEp']);
+      if (all.isNotEmpty) {
+        for (final x in all.split(',')) {
+          final n = int.tryParse(x.trim());
           if (n != null && n > 0) eps.add(n);
         }
-      } else if (allEp is String && allEp.trim().isNotEmpty) {
-        for (final value in allEp.split(',')) {
-          final n = int.tryParse(value.trim());
-          if (n != null && n > 0) eps.add(n);
-        }
-      }
-      if (eps.isEmpty) {
+      } else {
         var last = int.tryParse(txt(s, ['maxEp'])) ?? 0;
         if (last > 500) last = 500;
         for (var n = 1; n <= last; n++) {
@@ -435,10 +365,22 @@ class MovieBoxSource {
 
   // ───────── التشغيل ─────────
 
-  static String _playHeaders(String path, String subjectId, String se, String ep) {
-    final ref = '$_playReferer$path?id=$subjectId&type=/movie/detail&detailSe=$se&detailEp=$ep&lang=en';
-    return '|Referer=${Uri.encodeComponent(ref)}&User-Agent=${Uri.encodeComponent(_ua)}';
+  static String _playHeaders(String referer) =>
+      '|Referer=${Uri.encodeComponent(referer)}&User-Agent=${Uri.encodeComponent(_ua)}';
+
+  static bool _isSeries(Map? subject, [Map? detail]) {
+    if (subject == null) return false;
+    final type = int.tryParse(txt(subject, ['subjectType', 'subject_type'])) ?? 0;
+    final update = subject['updateInfo'] is Map ? subject['updateInfo'] as Map : const {};
+    final maxSe = int.tryParse('${update['maxSe'] ?? subject['maxSe'] ?? 0}') ?? 0;
+    final resource = detail != null && detail['resource'] is Map
+        ? detail['resource'] as Map
+        : const {};
+    final seasons = resource['seasons'] ?? subject['seasons'];
+    return type == 3 || maxSe > 0 || subject['isSeries'] == true ||
+        (seasons is List && seasons.isNotEmpty);
   }
+
 
   /// روابط التشغيل [{url, quality}]؛ الرابط يحمل ترويسات Referer/User-Agent بأسلوب Kodi ويفهمها المشغّل.
   static final Map<String, List<Object>> _streamCache = <String, List<Object>>{}; // id -> [انتهاء، الروابط]
@@ -459,143 +401,60 @@ class MovieBoxSource {
     });
   }
 
-  static String _streamQuality(Map st) {
-    final value = txt(st, ['resolution', 'resolutions', 'quality', 'label', 'name']);
-    if (value.isEmpty) return 'Auto';
-    return RegExp(r'^\d+$').hasMatch(value) ? '${value}p' : value;
-  }
-
-  static List<Map> _extractStreams(dynamic root) {
-    final found = <Map>[];
-    void walk(dynamic value, [int depth = 0]) {
-      if (depth > 8) return;
-      if (value is Map) {
-        for (final key in const ['streams', 'hls', 'dash']) {
-          final list = value[key];
-          if (list is List) {
-            found.addAll(list.whereType<Map>());
-          } else if (list is Map) {
-            found.add(list);
-          }
-        }
-        for (final child in value.values) {
-          if (child is Map || child is List) walk(child, depth + 1);
-        }
-      } else if (value is List) {
-        for (final child in value) {
-          if (child is Map || child is List) walk(child, depth + 1);
-        }
-      }
-    }
-    walk(root);
-    final seen = <String>{};
-    return [
-      for (final st in found)
-        if (txt(st, ['url', 'playUrl', 'src']).startsWith('https://') &&
-            seen.add(txt(st, ['url', 'playUrl', 'src'])))
-          st,
-    ];
-  }
-
-  static Future<Map<String, dynamic>> _playInfo(
-    String subjectId,
-    String path,
-    String season,
-    String episode,
-  ) async {
-    final query = <String, String>{
-      'subjectId': subjectId,
-      'se': season,
-      'ep': episode,
-      'detail_path': path,
-    };
-    final url = Uri.parse('$_playApi/wefeed-h5-bff/web/subject/play')
-        .replace(queryParameters: query)
-        .toString();
-    final ref = '$_playReferer$path?id=${Uri.encodeComponent(subjectId)}'
-        '&type=/movie/detail&detailSe=$season&detailEp=$episode&lang=en';
-    final response = await _c.get(
-      Uri.parse(url),
-      headers: {
-        'Accept': 'application/json',
-        'User-Agent': _ua,
-        'X-Client-Info': '{"timezone":"Asia/Jakarta"}',
-        'X-Vip-Restrict': '0',
-        'Referer': ref,
-        'Origin': 'https://123movienow.cc',
-      },
-    ).timeout(const Duration(seconds: 35));
-    final data = await _json(response);
-    return data is Map ? Map<String, dynamic>.from(data) : <String, dynamic>{};
-  }
-
   static Future<List<Map<String, String>>> _loadStreams(String id) async {
-    final raw = id.substring(prefix.length);
-    var season = '0', episode = '0';
-    if (raw.startsWith('e:')) {
-      final parts = raw.split(':');
-      if (parts.length < 4) return const [];
-      season = parts[1];
-      episode = parts[2];
+    final s = id.substring(prefix.length);
+    var se = '0', ep = '0';
+    if (s.startsWith('e:')) {
+      final p = s.split(':');
+      se = p[1];
+      ep = p[2];
     }
     final path = _pathOf(id);
-    final detail = await _detailRoot(path);
-    final subject = _findSubject(detail);
-    final subjectId = txt(subject, ['subjectId']);
-    if (subjectId.isEmpty) return const [];
+    final detailData = await _detailRoot(path);
+    final subject = (detailData['subject'] as Map?) ?? const {};
+    final ids = <String>[
+      txt(subject, ['subjectId']),
+      for (final d in (subject['dubs'] is List ? subject['dubs'] as List : const []))
+        if (d is Map) txt(d, ['subjectId']),
+    ].where((e) => e.isNotEmpty).toSet().toList();
 
-    final dubs = subject['dubs'] is List ? subject['dubs'] as List : const [];
-    final candidates = <Map<String, String>>[];
-    for (final dub in dubs) {
-      if (dub is! Map) continue;
-      final dubId = txt(dub, ['subjectId', 'id']);
-      if (dubId.isEmpty) continue;
-      candidates.add({
-        'id': dubId,
-        'type': txt(dub, ['type']),
-      });
-    }
-    // السكربت العامل يجرّب الأنواع المفضلة أولاً ثم بقية الدبلجات.
-    candidates.sort((a, b) {
-      int rank(String type) => (type == '5' || type == '0') ? 0 : 1;
-      return rank(a['type']!).compareTo(rank(b['type']!));
-    });
-    if (!candidates.any((c) => c['id'] == subjectId)) {
-      candidates.add({'id': subjectId, 'type': 'original'});
-    }
-
-    final out = <Map<String, String>>[];
-    final seen = <String>{};
-    for (final candidate in candidates) {
-      try {
-        final root = await _playInfo(candidate['id']!, path, season, episode);
-        final payload = root['data'] is Map ? root['data'] as Map : root;
-        if (payload['hasResource'] == false) continue;
-        for (final st in _extractStreams(root)) {
-          if (st['vipLocked'] == true || st['drm'] != null && st['drm'] != false ||
-              st['isDrm'] == true) continue;
-          final url = txt(st, ['url', 'playUrl', 'src']);
-          if (!url.startsWith('https://') || !seen.add(url)) continue;
-          final quality = _streamQuality(st);
-          final ref = '$_playReferer$path?id=${Uri.encodeComponent(candidate['id']!)}'
-              '&type=/movie/detail&detailSe=$season&detailEp=$episode&lang=en';
-          out.add({
-            'url': '$url|Referer=${Uri.encodeComponent(ref)}&User-Agent=${Uri.encodeComponent(_ua)}',
-            'quality': quality,
-            'id': txt(st, ['id']),
-            'sid': candidate['id']!,
-            'se': season,
-            'ep': episode,
-          });
+    final isSeries = _isSeries(subject, detailData);
+    final configs = <List<String>>[
+      [se, ep],
+      if (isSeries && se == '0' && ep == '0') ['1', '1']
+      else if (isSeries && (se != '0' || ep != '0')) ['0', '0'],
+    ];
+    for (final sid in ids) {
+      for (final cfg in configs) {
+        try {
+          final media = isSeries ? 'series' : 'movies';
+          final detailType = isSeries ? '/tv/detail' : '/movie/detail';
+          final ref = '$_playReferer$media/$path?id=$sid&type=$detailType&detailSe=${cfg[0]}&detailEp=${cfg[1]}&lang=en';
+          final root = await _get(
+            '$_bff/subject/play?subjectId=${Uri.encodeComponent(sid)}&se=${cfg[0]}&ep=${cfg[1]}'
+            '&detailPath=${Uri.encodeComponent(path)}&streamSignType=0',
+            {..._siteHeaders(), 'X-Vip-Restrict': '0', 'Referer': ref},
+          );
+          final data = root is Map ? root['data'] : null;
+          if (data is! Map) continue;
+          final out = <Map<String, String>>[];
+          for (final kind in const ['streams', 'hls', 'dash']) {
+            if (data[kind] is! List) continue;
+            for (final st in data[kind] as List) {
+              if (st is! Map) continue;
+              final u = txt(st, ['url']);
+              if (!u.startsWith('https://')) continue;
+              final q = txt(st, ['resolutions']);
+              out.add({'url': u + _playHeaders(ref), 'quality': q.isEmpty ? 'Auto' : q, 'id': txt(st, ['id']), 'sid': sid, 'se': cfg[0], 'ep': cfg[1], 'path': path, 'series': isSeries ? '1' : '0'});
+            }
+          }
+          if (out.isNotEmpty) return out;
+        } catch (e) {
+          srcLog('d', e);
         }
-      } catch (e) {
-        srcLog('d-play', e);
       }
     }
-    int height(Map<String, String> stream) =>
-        int.tryParse(RegExp(r'\d+').firstMatch(stream['quality'] ?? '')?.group(0) ?? '') ?? 0;
-    out.sort((a, b) => height(b).compareTo(height(a)));
-    return out;
+    return const [];
   }
 
   /// ترجمات المصدر [{lang, url}] لأفضل رابط تشغيل (غير موصولة بالمشغّل بعد).
@@ -605,12 +464,15 @@ class MovieBoxSource {
     final path = _pathOf(id);
     final first = st.firstWhere((s) => (s['id'] ?? '').isNotEmpty, orElse: () => st.first);
     if ((first['id'] ?? '').isEmpty) return const [];
+    final isSeries = first['series'] == '1';
+    final media = isSeries ? 'series' : 'movies';
+    final detailType = isSeries ? '/tv/detail' : '/movie/detail';
     final ref =
-        '$_playReferer$path?id=${first['sid']}&type=/movie/detail&detailSe=${first['se']}&detailEp=${first['ep']}&lang=en';
+        '$_playReferer$media/$path?id=${first['sid']}&type=$detailType&detailSe=${first['se']}&detailEp=${first['ep']}&lang=en';
     final root = await _get(
       '$_bff/subject/caption?format=MP4&id=${Uri.encodeComponent(first['id']!)}'
       '&subjectId=${Uri.encodeComponent(first['sid']!)}&detailPath=${Uri.encodeComponent(path)}',
-      {..._baseHeaders(), 'X-Vip-Restrict': '0', 'Referer': ref},
+      {..._siteHeaders(), 'X-Vip-Restrict': '0', 'Referer': ref},
     );
     final data = root is Map ? root['data'] : null;
     final caps = data is Map && data['captions'] is List ? data['captions'] as List : const [];
