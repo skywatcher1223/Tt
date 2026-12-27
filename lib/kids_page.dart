@@ -32,6 +32,15 @@ const _heroes = <(String, String)>[
   ('غامبول', 'The Amazing World of Gumball'),
 ];
 
+const _arabicKidsQueries = <String>[
+  'أطفال',
+  'كرتون',
+  'كارتون',
+  'رسوم متحركة',
+  'مدبلج',
+  'انمي اطفال',
+];
+
 const _blocked = [
   'horror', 'رعب', 'crime', 'جريمة', 'thriller', 'إثارة',
   'romance', 'رومانس', 'war', 'حرب', '18+',
@@ -96,37 +105,94 @@ class _KidsTabState extends State<KidsTab> {
     _load();
   }
 
+  bool _isSeries(KidsItem item) {
+    final kind = '${item['kind'] ?? item['type'] ?? ''}'.toLowerCase();
+    return kind == 'series' || kind == 'tv' || kind == 'show' || kind == '2';
+  }
+
+  bool _isKidsItem(KidsItem item) {
+    final genres = '${item['genres'] ?? ''} ${item['genre'] ?? ''} ${item['category'] ?? ''} ${item['categories'] ?? ''}'.toLowerCase();
+    if (_blocked.any(genres.contains)) return false;
+    final kidTerms = [
+      'animation', 'animated', 'cartoon', 'family', 'children', 'kids',
+      'أنيميشن', 'انيميشن', 'كرتون', 'كارتون', 'أطفال', 'اطفال',
+      'رسوم متحركة', 'عائلي', 'عائلية',
+    ];
+    if (kidTerms.any(genres.contains)) return true;
+    final title = _norm('${item['name'] ?? ''}');
+    final known = _heroes.any((hero) {
+      final key = _norm(hero.$2);
+      return title == key || title.startsWith('$key ') || title.startsWith('$key:');
+    });
+    return known;
+  }
+
+  bool _isArabic(KidsItem item) {
+    final language = '${item['lang'] ?? item['language'] ?? item['original_language'] ?? ''}'.toLowerCase();
+    final audio = '${item['audio'] ?? item['audio_language'] ?? item['dub'] ?? ''}'.toLowerCase();
+    final text = '${item['name'] ?? ''} ${item['plot'] ?? ''} ${item['overview'] ?? ''}';
+    return language == 'ar' || language.contains('arab') || language.contains('عرب') ||
+        audio.contains('ar') || audio.contains('عرب') ||
+        RegExp(r'[\\u0600-\\u06FF]').hasMatch(text);
+  }
+
   Future<void> _load({bool refresh = false}) async {
     if (refresh) {
       _cache.clear();
       _shelves.clear();
       _hadError = false;
+      VodSources.clearCache();
     }
     if (mounted) setState(() => _loading = true);
 
-    for (var i = 0; i < _heroes.length; i += 4) {
-      await Future.wait(_heroes.skip(i).take(4).map((hero) async {
-        if (_cache.containsKey(hero.$2)) return;
-        try {
-          final results = await VodSources.catalog(q: hero.$2)
-              .timeout(const Duration(seconds: 20));
-          final matches = _uniqueItems(
-            results.where((item) => _matchesHero(item, hero.$2)),
-          );
-          _cache[hero.$2] = matches;
-        } catch (_) {
-          _hadError = true;
-          _cache[hero.$2] = <KidsItem>[];
+    // اجلب البحث العربي أولاً لكل نوع؛ ثم أضف نتائج العناوين المعروفة.
+    for (final kind in const ['series', 'movie']) {
+      final found = <KidsItem>[];
+      for (var i = 0; i < _arabicKidsQueries.length; i += 2) {
+        final batch = _arabicKidsQueries.skip(i).take(2);
+        final results = await Future.wait(batch.map((query) async {
+          try {
+            return await VodSources.catalog(kind: kind, q: query)
+                .timeout(const Duration(seconds: 20));
+          } catch (_) {
+            _hadError = true;
+            return <KidsItem>[];
+          }
+        }));
+        for (final list in results) {
+          found.addAll(list);
         }
-      }));
-      if (!mounted) return;
+        if (!mounted) return;
+      }
+
+      // بحث إضافي عن أشهر الأعمال لضمان عدم فقدانها عند اختلاف اللغة أو التسمية.
+      for (var i = 0; i < _heroes.length; i += 5) {
+        final batch = _heroes.skip(i).take(5);
+        final results = await Future.wait(batch.map((hero) async {
+          try {
+            return await VodSources.catalog(kind: kind, q: hero.$2)
+                .timeout(const Duration(seconds: 20));
+          } catch (_) {
+            _hadError = true;
+            return <KidsItem>[];
+          }
+        }));
+        for (final list in results) {
+          found.addAll(list);
+        }
+        if (!mounted) return;
+      }
+
+      final filtered = _uniqueItems(found.where(_isKidsItem).toList());
+      // المحتوى العربي والمدبلج يظهر أولاً، ثم بقية محتوى الأطفال المتاح.
+      filtered.sort((a, b) => (_isArabic(b) ? 1 : 0).compareTo(_isArabic(a) ? 1 : 0));
+      _cache[kind] = filtered;
       setState(() {});
     }
 
     await _loadShelves();
     if (mounted) setState(() => _loading = false);
   }
-
   Future<void> _loadShelves() async {
     final kidsCategory = RegExp(
       r'أطفال|اطفال|كرتون|كارتون|kids|children|cartoon',
