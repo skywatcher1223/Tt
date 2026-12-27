@@ -900,14 +900,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           },
         );
       case 4:
-        return KidsTab(
-          channels: _channels.where((c) {
-            final cat = '${c['category'] ?? ''}'.toLowerCase();
-            return !HaService.isVod(c) && !_hidden.contains('${c['category'] ?? 'عامة'}') && const ['أطفال', 'طفل', 'kids', 'cartoon'].any(cat.contains);
-          }).toList(),
-          onOpen: _openVod,
-          onChannel: _play,
-        );
+        return KidsTab(onOpen: _openVod);
       default:
         return _feed();
     }
