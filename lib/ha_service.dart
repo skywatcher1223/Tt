@@ -210,9 +210,6 @@ class HaService {
     throw  HaException(tr('تعذّر الاتصال بالسيرفر'));
   }
 
-  /// طلب MovieBox عبر Backend مع تذكرة الجهاز نفسها؛ لا تُكشف التذكرة للمصدر الخارجي.
-  static Future<Map<String, dynamic>> movieBoxGet(String path) => _send('GET', path);
-
   static Future<List<Map<String, dynamic>>> _list(String path) async {
     final j = await _send('GET', path);
     if (j['success'] != true) throw HaException((j['message'] ?? tr('تعذّر تحميل البيانات')).toString());
