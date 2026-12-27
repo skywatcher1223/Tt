@@ -52,6 +52,7 @@ String? _channelName(Object? c) {
 final _prefix = RegExp(r'^\s*[\[(]?\s*(arb?|mena|fr|en|uk|us|es|pt|it|de|tr)\s*[\])]?\s*[|:\-]\s*', caseSensitive: false);
 
 const _aliases = <String, String>{
+  'tunisia national': 'watania', 'tunisia nat': 'watania', 'الوطنيه التونسيه': 'watania',
   'المغربيه الرياضيه': 'arryadia', 'الرياضيه المغربيه': 'arryadia', 'الرياضيه': 'sport',
   'arriadia': 'arryadia', 'arryadia tv': 'arryadia', 'arriyadia': 'arryadia', 'al aoula tv': 'al aoula',
   'بي ان': 'bein', 'بين': 'bein', 'سبورتس': 'sport', 'سبورت': 'sport',
@@ -97,7 +98,9 @@ List<Map<String, dynamic>> findChannels(String broadcaster, List<Map<String, dyn
     final p = _prefix.firstMatch('${c['name']}')?.group(1)?.toLowerCase();
     return p == null || p.startsWith('ar') || p == 'mena' ? 0 : 1;
   }
-  final found = all.where((c) => channelKey('${c['name']}') == key).toList();
+  // «Watania 1 | الوطنية التونسية 1»: يكفي أن يطابق أحد الاسمين
+  bool matches(String n) => channelKey(n) == key || n.split('|').any((p) => channelKey(p) == key);
+  final found = all.where((c) => matches('${c['name']}')).toList();
   return [...found.where((c) => rank(c) == 0), ...found.where((c) => rank(c) == 1)];
 }
 
