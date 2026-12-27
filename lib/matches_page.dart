@@ -52,8 +52,10 @@ String? _channelName(Object? c) {
 final _prefix = RegExp(r'^\s*[\[(]?\s*(arb?|mena|fr|en|uk|us|es|pt|it|de|tr)\s*[\])]?\s*[|:\-]\s*', caseSensitive: false);
 
 const _aliases = <String, String>{
+  'المغربيه الرياضيه': 'arryadia', 'الرياضيه المغربيه': 'arryadia', 'الرياضيه': 'sport',
+  'arriadia': 'arryadia', 'arryadia tv': 'arryadia', 'arriyadia': 'arryadia', 'al aoula tv': 'al aoula',
   'بي ان': 'bein', 'بين': 'bein', 'سبورتس': 'sport', 'سبورت': 'sport',
-  'الرياضيه': 'sport', 'ثمانيه': 'thmanyah', 'اس اس سي': 'ssc', 'الكاس': 'alkass',
+  'ثمانيه': 'thmanyah', 'اس اس سي': 'ssc', 'الكاس': 'alkass',
   'ابو ظبي': 'abudhabi', 'ابوظبي': 'abudhabi', 'abu dhabi': 'abudhabi',
   'دبي': 'dubai', 'ماكس': 'max', 'اكسترا': 'xtra', 'بريميوم': 'premium', 'اتش دي': '',
 };
@@ -75,6 +77,8 @@ String channelKey(String name) {
   s = s.replaceAll(RegExp('[أإآ]'), 'ا').replaceAll('ة', 'ه').replaceAll('+', ' plus ');
   s = ' ${s.replaceAll(RegExp(r'[^a-z0-9\u0621-\u064A]+'), ' ').trim()} ';
   _aliases.forEach((from, to) => s = s.replaceAll(' $from ', ' $to '));
+  // «arriadia tv» بعد توحيد التهجئة
+  s = s.replaceAll(' arryadia tv ', ' arryadia ');
   // «HD1» تعامل مثل «HD 1»
   s = s.replaceAllMapped(RegExp(r' (fhd|uhd|hd|sd)(\d+) '), (m) => ' ${m[1]} ${m[2]} ');
   return s
