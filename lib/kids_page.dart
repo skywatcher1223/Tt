@@ -110,6 +110,11 @@ class _KidsTabState extends State<KidsTab> {
     return kind == 'series' || kind == 'tv' || kind == 'show' || kind == '2';
   }
 
+  bool _isMovie(KidsItem item) {
+    final kind = '${item['kind'] ?? item['type'] ?? ''}'.toLowerCase();
+    return kind == 'movie' || kind == 'film' || kind == '1' || kind.isEmpty;
+  }
+
   bool _isKidsItem(KidsItem item) {
     final genres = '${item['genres'] ?? ''} ${item['genre'] ?? ''} ${item['category'] ?? ''} ${item['categories'] ?? ''}'.toLowerCase();
     if (_blocked.any(genres.contains)) return false;
@@ -214,10 +219,8 @@ class _KidsTabState extends State<KidsTab> {
           final items = _uniqueItems(raw.whereType<Map>().map(
             (value) => Map<String, dynamic>.from(value),
           ).where((item) {
-            final itemKind = '${item['kind'] ?? ''}'.toLowerCase();
-            if (itemKind != kind) return false;
-            final genres = '${item['genres'] ?? ''} ${item['category'] ?? ''}'.toLowerCase();
-            return !_blocked.any(genres.contains);
+            final matchesKind = kind == 'series' ? _isSeries(item) : _isMovie(item);
+            return matchesKind && _isKidsItem(item);
           }));
 
           if (items.isNotEmpty) {
@@ -232,21 +235,8 @@ class _KidsTabState extends State<KidsTab> {
   }
 
   List<KidsItem> _mix(bool wantSeries) {
-    final lists = [
-      for (final hero in _heroes)
-        (_cache[hero.$2] ?? const <KidsItem>[]).where((item) {
-          final kind = '${item['kind'] ?? ''}'.toLowerCase();
-          return wantSeries ? kind == 'series' : kind == 'movie';
-        }).toList(),
-    ];
-
-    final mixed = <KidsItem>[];
-    for (var index = 0; index < 4; index++) {
-      for (final list in lists) {
-        if (index < list.length) mixed.add(list[index]);
-      }
-    }
-    return _uniqueItems(mixed);
+    final key = wantSeries ? 'series' : 'movie';
+    return _uniqueItems(_cache[key] ?? const <KidsItem>[]);
   }
 
   Widget _sectionTitle(
