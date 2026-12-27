@@ -25,6 +25,7 @@ import 'ha_service.dart';
 import 'disk_cache.dart';
 import 'player_page.dart';
 import 'vod_player.dart';
+import 'kids_page.dart';
 import 'security_service.dart';
 import 'sync_service.dart';
 import 'update_prompt.dart';
@@ -899,7 +900,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           },
         );
       case 4:
-        return _kwGrid(const ['أطفال', 'طفل', 'kids', 'cartoon']);
+        return KidsTab(
+          channels: _channels.where((c) {
+            final cat = '${c['category'] ?? ''}'.toLowerCase();
+            return !HaService.isVod(c) && !_hidden.contains('${c['category'] ?? 'عامة'}') && const ['أطفال', 'طفل', 'kids', 'cartoon'].any(cat.contains);
+          }).toList(),
+          onOpen: _openVod,
+          onChannel: _play,
+        );
       default:
         return _feed();
     }
