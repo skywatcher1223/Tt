@@ -111,21 +111,58 @@ class _KidsTabState extends State<KidsTab> {
     return kind == 'movie' || kind == 'film' || kind == '1' || kind.isEmpty;
   }
 
+  String _kidsMetadata(KidsItem item) {
+    final values = <String>[];
+    void collect(dynamic value) {
+      if (value == null) return;
+      if (value is String || value is num) {
+        values.add('$value');
+      } else if (value is Map) {
+        for (final key in const ['name', 'title', 'label', 'genre', 'category', 'value']) {
+          if (value.containsKey(key)) collect(value[key]);
+        }
+      } else if (value is Iterable) {
+        for (final child in value) {
+          collect(child);
+        }
+      }
+    }
+
+    for (final key in const [
+      'genres', 'genre', 'genre_names', 'genreNames', 'genreList',
+      'categories', 'category', 'tags', 'keywords', 'content_tags',
+      'certification', 'rating',
+    ]) {
+      collect(item[key]);
+    }
+    return values.join(' ').toLowerCase();
+  }
+
   bool _isKidsItem(KidsItem item) {
-    final genres = '${item['genres'] ?? ''} ${item['genre'] ?? ''} ${item['category'] ?? ''} ${item['categories'] ?? ''}'.toLowerCase();
-    if (_blocked.any(genres.contains)) return false;
-    final kidTerms = [
-      'animation', 'animated', 'cartoon', 'family', 'children', 'kids',
-      'أنيميشن', 'انيميشن', 'كرتون', 'كارتون', 'أطفال', 'اطفال',
-      'رسوم متحركة', 'عائلي', 'عائلية',
+    final metadata = _kidsMetadata(item);
+    if (_blocked.any(metadata.contains)) return false;
+
+    // Ignore keyword-only matches: they frequently return unrelated adult titles.
+    const explicitKids = [
+      'kids', 'children', 'childrens', 'cartoon',
+      'animation for children', 'أطفال', 'اطفال', 'كرتون',
+      'كارتون', 'رسوم متحركة للأطفال', 'رسوم متحركة للاطفال',
     ];
-    if (kidTerms.any(genres.contains)) return true;
+    final hasExplicitKidsGenre = explicitKids.any(metadata.contains);
+    final hasAnimation = metadata.contains('animation') ||
+        metadata.contains('animated') ||
+        metadata.contains('أنيميشن') ||
+        metadata.contains('انيميشن');
+    final hasFamily = metadata.contains('family') ||
+        metadata.contains('عائلي') || metadata.contains('عائلية');
+
     final title = _norm('${item['name'] ?? ''}');
     final known = _heroes.any((hero) {
       final key = _norm(hero.$2);
       return title == key || title.startsWith('$key ') || title.startsWith('$key:');
     });
-    return known;
+
+    return known || hasExplicitKidsGenre || (hasAnimation && hasFamily);
   }
 
   bool _isArabic(KidsItem item) {
@@ -169,8 +206,7 @@ class _KidsTabState extends State<KidsTab> {
                 ? (itemKind == 'series' || itemKind == 'tv' || itemKind == 'show')
                 : (itemKind == 'movie' || itemKind == 'film');
             if (!kindMatches) continue;
-            final metadata = '${item['genres'] ?? ''} ${item['genre'] ?? ''} ${item['category'] ?? ''} ${item['categories'] ?? ''}'.toLowerCase();
-            if (_blocked.any(metadata.contains)) continue;
+            if (!_isKidsItem(item)) continue;
             found.add(item);
           }
         }
