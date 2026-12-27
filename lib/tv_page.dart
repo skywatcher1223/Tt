@@ -17,13 +17,15 @@ import 'theme.dart';
 import 'l10n.dart';
 
 class TvPage extends StatefulWidget {
-  const TvPage({super.key, required this.channels, required this.bouquets, this.bouquetLogos = const <String, String>{}, required this.favs, required this.onFav});
+  const TvPage({super.key, required this.channels, required this.bouquets, this.bouquetLogos = const <String, String>{}, required this.favs, required this.onFav, this.initial});
 
   final List<Map<String, dynamic>> channels;
   final List<String> bouquets;
   final Map<String, String> bouquetLogos;
   final Set<String> favs;
   final void Function(Map<String, dynamic>) onFav;
+  /// قناة تُشغَّل فور فتح الصفحة (من صفحة المباريات).
+  final Map<String, dynamic>? initial;
 
   @override
   State<TvPage> createState() => _TvPageState();
@@ -46,6 +48,20 @@ class _TvPageState extends State<TvPage> {
   int _token = 0;
   bool _controls = true;
   Timer? _hideTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    final ch = widget.initial;
+    if (ch == null) return;
+    _cat = '${ch['category'] ?? 'عامة'}';
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      // نفتح المشغّل أفقياً بملء الشاشة مباشرة؛ وعند الرجوع تعمل القناة في المشغّل الصغير
+      setState(() => _cur = ch);
+      _fullscreen();
+    });
+  }
 
   List<Map<String, dynamic>> get _list => widget.channels.where((c) {
     if (_q.isNotEmpty) return '${c['name']}'.toLowerCase().contains(_q.toLowerCase());
