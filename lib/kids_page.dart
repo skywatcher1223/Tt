@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'discover_page.dart' show VodPoster;
 import 'sources/vod_sources.dart';
 import 'theme.dart';
 import 'vod_poster.dart';
