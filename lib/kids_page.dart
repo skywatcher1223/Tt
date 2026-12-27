@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import 'discover_page.dart' show VodPoster;
+import 'discover_page.dart' show VodPoster, vodTextExtra;
 import 'sources/vod_sources.dart';
 import 'theme.dart';
 import 'vod_poster.dart';
@@ -285,22 +285,36 @@ class _KidsTabState extends State<KidsTab> {
 
   Widget _grid(List<KidsItem> items) {
     if (items.isEmpty) return const SizedBox.shrink();
-    return GridView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 3,
-        crossAxisSpacing: 9,
-        mainAxisSpacing: 12,
-        childAspectRatio: .53,
-      ),
-      itemCount: items.length,
-      itemBuilder: (_, index) => VodPoster(
-        item: items[index],
-        onTap: () => widget.onOpen(items, index),
-        onLongPress: () {},
-      ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        const columns = 3;
+        const horizontalPadding = 24.0;
+        const spacing = 9.0;
+        final cardWidth =
+            (constraints.maxWidth - horizontalPadding - spacing * (columns - 1)) /
+                columns;
+        // Match the actual poster + title + metadata height used by VodPoster.
+        // A fixed .53 ratio was too short on narrow phones and caused
+        // RenderFlex "BOTTOM OVERFLOWED" stripes under every poster row.
+        final cardHeight = cardWidth * 1.5 + vodTextExtra(context);
+        return GridView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: columns,
+            crossAxisSpacing: spacing,
+            mainAxisSpacing: 12,
+            childAspectRatio: cardWidth / cardHeight,
+          ),
+          itemCount: items.length,
+          itemBuilder: (_, index) => VodPoster(
+            item: items[index],
+            onTap: () => widget.onOpen(items, index),
+            onLongPress: () {},
+          ),
+        );
+      },
     );
   }
 
