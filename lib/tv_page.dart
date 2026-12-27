@@ -57,9 +57,7 @@ class _TvPageState extends State<TvPage> {
     _cat = '${ch['category'] ?? 'عامة'}';
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      // نفتح المشغّل أفقياً بملء الشاشة مباشرة؛ وعند الرجوع تعمل القناة في المشغّل الصغير
-      setState(() => _cur = ch);
-      _fullscreen();
+      _start(ch); // في المشغّل الصغير دون ملء الشاشة
     });
   }
 
