@@ -138,7 +138,7 @@ class _KidsTabState extends State<KidsTab> {
     final text = '${item['name'] ?? ''} ${item['plot'] ?? ''} ${item['overview'] ?? ''}';
     return language == 'ar' || language.contains('arab') || language.contains('عرب') ||
         audio.contains('ar') || audio.contains('عرب') ||
-        RegExp(r'[\\u0600-\\u06FF]').hasMatch(text);
+        RegExp(r'[\u0600-\u06FF]').hasMatch(text);
   }
 
   Future<void> _load({bool refresh = false}) async {
@@ -239,6 +239,11 @@ class _KidsTabState extends State<KidsTab> {
     return _uniqueItems(_cache[key] ?? const <KidsItem>[]);
   }
 
+  List<KidsItem> _heroItems(String title) => _uniqueItems([
+        ...(_cache['series'] ?? const <KidsItem>[]).where((item) => _matchesHero(item, title)),
+        ...(_cache['movie'] ?? const <KidsItem>[]).where((item) => _matchesHero(item, title)),
+      ]);
+
   Widget _sectionTitle(
     String title, {
     IconData icon = Icons.auto_awesome_rounded,
@@ -293,7 +298,7 @@ class _KidsTabState extends State<KidsTab> {
   }
 
   Widget _heroCircle((String, String) hero) {
-    final items = _cache[hero.$2] ?? const <KidsItem>[];
+    final items = _heroItems(hero.$2);
     if (items.isEmpty) return const SizedBox.shrink();
     final poster = getVodPoster(items.first);
 
@@ -430,7 +435,7 @@ class _KidsTabState extends State<KidsTab> {
 
   @override
   Widget build(BuildContext context) {
-    final foundHeroes = _heroes.where((hero) => (_cache[hero.$2] ?? []).isNotEmpty).toList();
+    final foundHeroes = _heroes.where((hero) => _heroItems(hero.$2).isNotEmpty).toList();
     final series = _mix(true);
     final movies = _mix(false);
 
@@ -443,7 +448,7 @@ class _KidsTabState extends State<KidsTab> {
         children: [
           if (foundHeroes.isNotEmpty) ...[
             _banner([
-              for (final hero in foundHeroes.take(6)) _cache[hero.$2]!.first,
+              for (final hero in foundHeroes.take(6)) _heroItems(hero.$2).first,
             ]),
             _sectionTitle('أبطالك المفضّلون', icon: Icons.favorite_rounded),
             SizedBox(
