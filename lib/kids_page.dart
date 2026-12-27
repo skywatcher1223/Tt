@@ -138,7 +138,7 @@ class _KidsTabState extends State<KidsTab> {
             .timeout(const Duration(seconds: 30));
 
         for (final row in rows) {
-          final category = '${row['category'] ?? row['title'] ?? ''}'.trim();
+          final category = '${row['title'] ?? row['category'] ?? ''}'.trim();
           if (category.isEmpty || !kidsCategory.hasMatch(category)) continue;
 
           final raw = row['items'];
