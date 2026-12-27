@@ -129,7 +129,7 @@ class MovieBoxSource {
     final type = int.tryParse('${o['subjectType'] ?? ''}');
     if (series == null && type != 1 && type != 3) return null;
     final isSeries = series ?? type == 3;
-    return mkItem(
+    final item = mkItem(
       id: '$prefix$path',
       name: title,
       kind: isSeries ? 'series' : 'movie',
@@ -140,6 +140,15 @@ class MovieBoxSource {
       rating: parseRating(o),
       tmdbId: txt(o, ['tmdbId', 'tmdb_id', 'theMovieDbId', 'themoviedb_id']),
     );
+    // Keep source classification metadata for strict Kids-page filtering.
+    for (final key in const [
+      'genre', 'genres', 'genreList', 'genreNames', 'genre_names',
+      'categories', 'category', 'tags', 'keywords', 'content_tags',
+      'certification', 'ageRating',
+    ]) {
+      if (o.containsKey(key) && o[key] != null) item[key] = o[key];
+    }
+    return item;
   }
 
   static List<Map<String, dynamic>> _items(List list, {bool? series}) {
