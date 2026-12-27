@@ -33,12 +33,8 @@ const _heroes = <(String, String)>[
 ];
 
 const _arabicKidsQueries = <String>[
-  'أطفال',
-  'كرتون',
-  'كارتون',
-  'رسوم متحركة',
-  'مدبلج',
-  'انمي اطفال',
+  'أطفال', 'اطفال', 'كرتون', 'كارتون', 'رسوم متحركة', 'انمي اطفال',
+  'animation', 'animated', 'cartoon', 'kids', 'children', 'family',
 ];
 
 const _blocked = [
@@ -150,54 +146,65 @@ class _KidsTabState extends State<KidsTab> {
     }
     if (mounted) setState(() => _loading = true);
 
-    // اجلب البحث العربي أولاً لكل نوع؛ ثم أضف نتائج العناوين المعروفة.
+    // MovieBox and the other enabled providers often omit genre/language
+    // fields from catalog cards. Treat explicit kids-category searches as
+    // category evidence, rather than filtering out all untagged series.
     for (final kind in const ['series', 'movie']) {
       final found = <KidsItem>[];
-      for (var i = 0; i < _arabicKidsQueries.length; i += 2) {
-        final batch = _arabicKidsQueries.skip(i).take(2);
+      for (var i = 0; i < _arabicKidsQueries.length; i += 3) {
+        final batch = _arabicKidsQueries.skip(i).take(3).toList();
         final results = await Future.wait(batch.map((query) async {
           try {
             return await VodSources.catalog(kind: kind, q: query)
-                .timeout(const Duration(seconds: 20));
+                .timeout(const Duration(seconds: 25));
           } catch (_) {
             _hadError = true;
             return <KidsItem>[];
           }
         }));
-        for (final list in results) {
-          found.addAll(list);
+        for (var j = 0; j < results.length; j++) {
+          for (final item in results[j]) {
+            final itemKind = '${item['kind'] ?? ''}'.toLowerCase();
+            final kindMatches = kind == 'series'
+                ? (itemKind == 'series' || itemKind == 'tv' || itemKind == 'show')
+                : (itemKind == 'movie' || itemKind == 'film');
+            if (!kindMatches) continue;
+            final metadata = '${item['genres'] ?? ''} ${item['genre'] ?? ''} ${item['category'] ?? ''} ${item['categories'] ?? ''}'.toLowerCase();
+            if (_blocked.any(metadata.contains)) continue;
+            found.add(item);
+          }
         }
         if (!mounted) return;
       }
 
-      // بحث إضافي عن أشهر الأعمال لضمان عدم فقدانها عند اختلاف اللغة أو التسمية.
+      // Known titles supplement discovery; they are not the source of truth.
       for (var i = 0; i < _heroes.length; i += 5) {
         final batch = _heroes.skip(i).take(5);
         final results = await Future.wait(batch.map((hero) async {
           try {
             return await VodSources.catalog(kind: kind, q: hero.$2)
-                .timeout(const Duration(seconds: 20));
+                .timeout(const Duration(seconds: 25));
           } catch (_) {
             _hadError = true;
             return <KidsItem>[];
           }
         }));
         for (final list in results) {
-          found.addAll(list);
+          found.addAll(list.where(_isKidsItem));
         }
         if (!mounted) return;
       }
 
-      final filtered = _uniqueItems(found.where(_isKidsItem).toList());
-      // المحتوى العربي والمدبلج يظهر أولاً، ثم بقية محتوى الأطفال المتاح.
+      final filtered = _uniqueItems(found);
       filtered.sort((a, b) => (_isArabic(b) ? 1 : 0).compareTo(_isArabic(a) ? 1 : 0));
       _cache[kind] = filtered;
-      setState(() {});
+      if (mounted) setState(() {});
     }
 
     await _loadShelves();
     if (mounted) setState(() => _loading = false);
   }
+
   Future<void> _loadShelves() async {
     final kidsCategory = RegExp(
       r'أطفال|اطفال|كرتون|كارتون|kids|children|cartoon',
