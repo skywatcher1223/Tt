@@ -58,6 +58,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   Set<String> _favs = <String>{};
   String _cat = _all;
   int _tab = 0;
+  Map<String, dynamic>? _tvStart; // قناة اختيرت من مباراة
   String _dKind = 'movie';
   String _dSort = 'new';
   Timer? _auto;
@@ -762,6 +763,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 return;
               }
               setState(() {
+                _tvStart = null;
                 _tab = const [0, 5, 6, 2][i];
                 _q = '';
                 _search.clear();
@@ -810,7 +812,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       case 4:
         return Column(children: [_topBar(_cat == _all ? tr('كل القنوات') : _cat), _chips(), Expanded(child: _gridView(_visible))]);
       case 5:
-        return TvPage(channels: _channels, bouquets: _ordered(), bouquetLogos: _catLogos, favs: _favs, onFav: _toggleFav);
+        return TvPage(channels: _channels, bouquets: _ordered(), bouquetLogos: _catLogos, favs: _favs, onFav: _toggleFav, initial: _tvStart, key: ObjectKey(_tvStart));
       case 6:
         return DiscoverPage(key: ValueKey('$_dKind|$_dCat|$_dSort|$_dGenre'), initialKind: _dKind, initialCat: _dCat, initialSort: _dSort, initialGenre: _dGenre, onSave: _toggleVodFav, isSaved: _vodSaved);
       default:
@@ -887,7 +889,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           channels: _channels.where((c) => !HaService.isVod(c) && !_hidden.contains('${c['category'] ?? 'عامة'}')).toList(),
           onPlay: (c) {
             final i = _channels.indexWhere((x) => '${x['id']}' == '${c['id']}');
-            if (i >= 0) _play(_channels, i);
+            if (i < 0) return;
+            // قنوات المباريات فقط: تفتح في تبويب «التلفاز» دون ملء الشاشة
+            HaService.countView(_channels[i]);
+            setState(() {
+              _tvStart = _channels[i];
+              _tab = 5;
+            });
           },
         );
       case 4:
