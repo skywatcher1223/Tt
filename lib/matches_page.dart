@@ -9,6 +9,7 @@ import 'theme.dart';
 
 /// الرابط الأساسي لشعارات الفرق.
 const kLogoBase = 'https://imgs.ysscores.com/teams/64/';
+const kLeagueLogoBase = 'https://imgs.ysscores.com/championship/48/';
 
 /// يجلب مباريات اليوم بتوقيت الهاتف. المصدر يقسّم الأيام بتوقيت الرياض،
 /// لذلك نطلب اليوم والغد (والأمس بعد منتصف الليل) ثم تُصفّى في القائمة.
@@ -228,6 +229,7 @@ class FootMatch {
   final String id; // match_id في ysscores
   final String league, home, away;
   final String? homeLogo, awayLogo, score;
+  final String? leagueLogo;
   final DateTime kickoff;
   final MatchStatus status;
   final List<String> channels; // أسماء القنوات الناقلة، للعرض فقط
@@ -239,6 +241,7 @@ class FootMatch {
     required this.away,
     required this.kickoff,
     required this.status,
+    this.leagueLogo,
     this.homeLogo,
     this.awayLogo,
     this.score,
@@ -263,6 +266,7 @@ class FootMatch {
       league: '${j['championship']?['title'] ?? ''}',
       home: '${j['home_team']?['title'] ?? ''}',
       away: '${j['away_team']?['title'] ?? ''}',
+      leagueLogo: j['championship']?['image'] == null ? null : '$kLeagueLogoBase${j['championship']['image']}',
       homeLogo: logo(j['home_team']?['image']),
       awayLogo: logo(j['away_team']?['image']),
       kickoff: kickoff,
@@ -381,12 +385,7 @@ class _MatchesPageState extends State<MatchesPage> {
                     Padding(
                       padding: const EdgeInsets.fromLTRB(4, 18, 4, 10),
                       child: Row(children: [
-                        Container(
-                          width: 34,
-                          height: 34,
-                          decoration: BoxDecoration(shape: BoxShape.circle, color: kSurfaceHi.withValues(alpha: .8)),
-                          child: const Icon(Icons.emoji_events_rounded, color: Color(0xFFFFC857), size: 19),
-                        ),
+                        _LeagueLogo(e.value.first.leagueLogo),
                         const SizedBox(width: 10),
                         Expanded(
                           child: Text(e.key,
@@ -566,6 +565,37 @@ class _MatchCard extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// شعار البطولة على خلفية بيضاء (ليظهر الشعار الداكن)، وإلا أيقونة الكأس.
+class _LeagueLogo extends StatelessWidget {
+  final String? url;
+  const _LeagueLogo(this.url);
+
+  @override
+  Widget build(BuildContext context) {
+    final cup = Container(
+      decoration: BoxDecoration(shape: BoxShape.circle, color: kSurfaceHi.withValues(alpha: .8)),
+      child: const Icon(Icons.emoji_events_rounded, color: Color(0xFFFFC857), size: 19),
+    );
+    return SizedBox(
+      width: 34,
+      height: 34,
+      child: url == null
+          ? cup
+          : Image.network(
+              url!,
+              frameBuilder: (_, img, frame, __) => frame == null
+                  ? cup
+                  : Container(
+                      padding: const EdgeInsets.all(4),
+                      decoration: const BoxDecoration(shape: BoxShape.circle, color: Colors.white),
+                      child: img,
+                    ),
+              errorBuilder: (_, __, ___) => cup,
+            ),
     );
   }
 }
