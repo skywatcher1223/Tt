@@ -685,7 +685,7 @@ class _VodDetailPageState extends State<VodDetailPage> {
       if ('${_det['certification'] ?? ''}'.isNotEmpty) '${_det['certification']}',
     ];
     final tagline = '${_det['tagline'] ?? ''}'.trim();
-    final companies = (_det['companies'] is List ? _det['companies'] as List : const []).join(tr('، '));
+    final companies = _det['companies'] is List ? _det['companies'] as List : const [];
     final dirPeople = _list('director_people');
     final directors = (_det['directors'] is List ? _det['directors'] as List : const []).join(tr('، '));
     final votes = (_det['vote_count'] as num?)?.toInt() ?? 0;
@@ -700,6 +700,7 @@ class _VodDetailPageState extends State<VodDetailPage> {
         : meta.skip(1).join('  •  ');
     final num? rate = (_it['rating'] is num && (_it['rating'] as num) > 0) ? _it['rating'] as num : (_det['vote_average'] is num ? _det['vote_average'] as num : null);
     final chips = <String>[
+      if (companies.isNotEmpty) '${companies.first}', // الشبكة أولاً (Netflix، Shahid…)
       if ((_it['year'] ?? _det['year']) != null) '${_it['year'] ?? _det['year']}',
       if (rate != null && rate > 0) '★ ${rate.toStringAsFixed(1)}',
       if (runtime > 0) _runtime(runtime),
@@ -851,11 +852,6 @@ class _VodDetailPageState extends State<VodDetailPage> {
                   Text(_isSeries ? trp('المنشئ: {d}', {'d': directors}) : trp('الإخراج: {d}', {'d': directors}), style: const TextStyle(color: kGrey, fontSize: 13.5)),
                 if (votes > 0) Text(trp('{n} تقييم', {'n': votes}), style: const TextStyle(color: kGrey, fontSize: 13.5)),
               ]),
-            ),
-          if (companies.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(18, 10, 18, 0),
-              child: Text('${tr('الإنتاج')}: $companies', style: const TextStyle(color: kGrey, fontSize: 13.5)),
             ),
           if (cast.isNotEmpty) _castRow(cast),
           if (_isSeries) _episodes(),
