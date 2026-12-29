@@ -496,6 +496,8 @@ class HaService {
   }
 
   /// تفاصيل TMDB لمسلسل مصدره خارجي؛ لا يستبدل مسارات تفاصيل مكتبة HA TV القديمة.
+  static Future<Map<String, dynamic>> platformSeries(String ids) => _send('GET', '/vod/platform?ids=$ids');
+
   static Future<Map<String, dynamic>> tmdbBatch(List<Map<String, dynamic>> items) =>
       _send('POST', '/vod/tmdb/batch', body: <String, dynamic>{'items': items});
 

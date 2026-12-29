@@ -53,6 +53,53 @@ String _normGenre(String v) {
   return t.replaceAll(RegExp(r'[^a-z0-9\u0600-\u06FF]'), '');
 }
 
+/// مسلسلات منصّة: قائمتها من TMDB، ونعرض منها المتوفر في المكتبة والمصادر (بالمعرّف أو بالاسم).
+SectionLoader platformSection(String ids) {
+  String norm(String v) => _normGenre(v.replaceAll(RegExp(r'مترجم[ةه]?|مدبلج[ةه]?|[\(\[](19|20)\d\d[\)\]]'), ''));
+  final wantedIds = <String>{};
+  final wantedNames = <String>{};
+  final shown = <String>{};
+  var scanPage = 0;
+
+  return (page) async {
+    if (page == 1) {
+      scanPage = 0;
+      shown.clear();
+    }
+    if (wantedIds.isEmpty) {
+      final j = await HaService.platformSeries(ids);
+      if (j['success'] != true) throw HaException('${j['message'] ?? tr('تعذّر تحميل المحتوى')}');
+      for (final e in _asRows(j['items'])) {
+        wantedIds.add('${e['tmdb_id']}');
+        for (final n in [e['name'], e['original_name']]) {
+          final k = norm('${n ?? ''}');
+          if (k.length > 1) wantedNames.add(k);
+        }
+      }
+      if (wantedIds.isEmpty) return const SectionBatch(<Map<String, dynamic>>[], false);
+    }
+
+    final found = <Map<String, dynamic>>[];
+    var more = true;
+    var tries = 0;
+    while (more && found.length < 12 && tries < 8) {
+      tries++;
+      scanPage++;
+      final j = await HaService.vod(kind: 'series', page: scanPage, limit: _kLimit);
+      if (j['success'] != true) return SectionBatch(found, false);
+      final rows = _asRows(j['data']);
+      for (final m in rows) {
+        final id = '${m['tmdb_id'] ?? ''}';
+        // من له معرّف TMDB يُطابَق به فقط، حتى لا يختلط بمسلسل آخر يحمل الاسم نفسه
+        final ok = (int.tryParse(id) ?? 0) > 0 ? wantedIds.contains(id) : wantedNames.contains(norm('${m['name'] ?? ''}'));
+        if (ok && shown.add('${m['id']}')) found.add(m);
+      }
+      more = rows.isNotEmpty && scanPage < 120 && _more(j, scanPage, rows.length);
+    }
+    return SectionBatch(VodSources.dedupe(found), more);
+  };
+}
+
 /// قسم نوع واحد (Action، Comédie…): أفلام هذا النوع فقط بصفحات متتابعة.
 /// [aliases] أسماء النوع بالفرنسية/الإنجليزية/العربية. تُقرأ قائمة الأنواع الحقيقية من السيرفر
 /// ويُطلب النوع المطابق بالاسم الدقيق؛ وإن لم يوجد أو لم يعد شيئاً نمسح الكتالوج ونفلتر محلياً.

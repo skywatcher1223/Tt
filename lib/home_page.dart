@@ -1242,6 +1242,17 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       'Nickelodeon': ['nickelodeon', 'نيكلوديون'],
       'NAT GEO': ['natgeo', 'nat geo', 'national geographic', 'ناشيونال'],
     };
+    // أرقام الشبكات في TMDB
+    const networks = <String, String>{
+      'NETFLIX': '213', 'Disney+': '2739', 'AMC': '174', 'HULU': '453', 'prime video': '1024',
+      'HBO': '49,3186', 'Apple TV': '2552', 'Paramount+': '4330', 'FOX': '19', 'NBC': '6',
+      'ABC': '2', 'Nickelodeon': '13', 'NAT GEO': '43',
+    };
+    final ids = networks[platform];
+    if (ids != null) {
+      _openSection(platform, platformSection(ids));
+      return;
+    }
     final words = aliases[platform] ?? <String>[platform.toLowerCase()];
     bool hit(String v) {
       final t = v.toLowerCase();
