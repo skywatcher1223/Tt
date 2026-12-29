@@ -496,10 +496,13 @@ class HaService {
   }
 
   /// تفاصيل TMDB لمسلسل مصدره خارجي؛ لا يستبدل مسارات تفاصيل مكتبة HA TV القديمة.
-  static Future<Map<String, dynamic>> externalSeriesDetails(String tmdbId) async {
+  static Future<Map<String, dynamic>> tmdbBatch(List<Map<String, dynamic>> items) =>
+      _send('POST', '/vod/tmdb/batch', body: <String, dynamic>{'items': items});
+
+  static Future<Map<String, dynamic>> externalSeriesDetails(String tmdbId, {bool movie = false}) async {
     final id = tmdbId.trim();
     if (!RegExp(r'^[1-9]\d*$').hasMatch(id)) return <String, dynamic>{'success': false};
-    return _send('GET', '/vod/external/$id/details');
+    return _send('GET', '/vod/external/$id/details${movie ? '?type=movie' : ''}');
   }
 
   /// بحث عن ترجمات: {items:[{provider, lang, label, ref}], providers:[...]}.

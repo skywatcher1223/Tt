@@ -12,11 +12,11 @@ import 'net_info.dart';
 import 'person_page.dart';
 import 'vod_player.dart';
 import 'sources/vod_sources.dart';
-import 'sources/streamflix_source.dart';
 import 'ui_kit.dart';
 import 'watch_progress.dart';
 import 'vod_poster.dart';
 import 'l10n.dart';
+import 'tmdb_meta.dart';
 
 class VodDetailPage extends StatefulWidget {
   const VodDetailPage({super.key, required this.item, required this.related, required this.onToggle, this.isSaved});
@@ -180,16 +180,26 @@ class _VodDetailPageState extends State<VodDetailPage> {
             }
           });
         }
+        // أي مصدر: نكمل الناقص من TMDB.
+        final t = await TmdbMeta.get(_it);
+        if (mounted && t.isNotEmpty) {
+          setState(() {
+            for (final e in t.entries) {
+              final cur = _it[e.key];
+              if (e.value != null && (cur == null || '$cur'.isEmpty || cur == 0)) _it[e.key] = e.value;
+            }
+          });
+        }
         // StreamFlix يملك TMDB ID خاصاً به، لذلك نطلب تفاصيل TMDB بمسار خارجي
         // منفصل ولا نمرر معرّف المصدر النصي إلى مسارات قاعدة البيانات القديمة.
-        if (StreamFlixSource.owns('${_it['id']}')) {
+        if (mounted) {
           // المسار الخارجي يقبل TMDB ID للفيلم والمسلسل؛ نستخدمه فقط لإكمال البيانات الناقصة.
           final tmdbId = '${_it['tmdb_id'] ?? _it['tmdbId'] ?? ''}'.trim();
           if (tmdbId.isNotEmpty) {
-            final meta = await HaService.externalSeriesDetails(tmdbId);
+            final meta = await HaService.externalSeriesDetails(tmdbId, movie: _it['kind'] != 'series');
             if (mounted && meta['success'] == true) {
               setState(() {
-                for (final key in const ['poster_hd', 'poster_url', 'backdrop_hd', 'backdrop_url', 'plot', 'tagline', 'original_title', 'vote_average', 'vote_count', 'release_date', 'year', 'rating', 'countries', 'certification', 'directors', 'director_people', 'cast', 'trailers', 'season_numbers']) {
+                for (final key in const ['poster_hd', 'poster_url', 'backdrop_hd', 'backdrop_url', 'plot', 'tagline', 'original_title', 'vote_average', 'vote_count', 'genres', 'companies', 'release_date', 'year', 'rating', 'countries', 'certification', 'directors', 'director_people', 'cast', 'trailers', 'season_numbers']) {
                   final current = _it[key];
                   final value = meta[key];
                   if ((current == null || '$current'.isEmpty || current == 0) && value != null && '$value'.isNotEmpty) _it[key] = value;
@@ -210,11 +220,13 @@ class _VodDetailPageState extends State<VodDetailPage> {
   Future<void> _loadEpisodeMeta() async {
     try {
       final nums = _seasons.map((s) => s['season']).toList();
-      final tmdbId = '${_it['tmdb_id'] ?? _it['tmdbId'] ?? ''}'.trim();
+      var tmdbId = '${_it['tmdb_id'] ?? _it['tmdbId'] ?? ''}'.trim();
+      final external = VodSources.owns(_it['id']);
+      if (external && tmdbId.isEmpty) tmdbId = '${(await TmdbMeta.get(_it))['tmdb_id'] ?? ''}';
       final j = await HaService.seriesMeta(
         _it['id'],
         nums,
-        externalTmdbId: StreamFlixSource.owns('${_it['id']}') ? tmdbId : null,
+        externalTmdbId: external ? tmdbId : null,
       );
       if (j['success'] == true && j['seasons'] is Map && mounted) setState(() => _meta = Map<String, dynamic>.from(j['seasons'] as Map));
     } catch (_) {}
@@ -662,7 +674,7 @@ class _VodDetailPageState extends State<VodDetailPage> {
     // نفس الملصق يظهر لاحقاً في كل البطاقات (الرئيسية، المكتبة، البحث…).
     VodPosterRegistry.remember(_it, poster);
     final plot = '${_it['plot'] ?? ''}'.trim();
-    final genres = '${_it['genres'] ?? ''}'.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+    final genres = '${_it['genres'] ?? _det['genres'] ?? ''}'.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
     final runtime = (_it['runtime'] as num?)?.toInt() ?? 0;
     final meta = <String>[
       _isSeries ? tr('مسلسل') : tr('فيلم'),
@@ -673,6 +685,7 @@ class _VodDetailPageState extends State<VodDetailPage> {
       if ('${_det['certification'] ?? ''}'.isNotEmpty) '${_det['certification']}',
     ];
     final tagline = '${_det['tagline'] ?? ''}'.trim();
+    final companies = (_det['companies'] is List ? _det['companies'] as List : const []).join(tr('، '));
     final dirPeople = _list('director_people');
     final directors = (_det['directors'] is List ? _det['directors'] as List : const []).join(tr('، '));
     final votes = (_det['vote_count'] as num?)?.toInt() ?? 0;
@@ -687,7 +700,7 @@ class _VodDetailPageState extends State<VodDetailPage> {
         : meta.skip(1).join('  •  ');
     final num? rate = (_it['rating'] is num && (_it['rating'] as num) > 0) ? _it['rating'] as num : (_det['vote_average'] is num ? _det['vote_average'] as num : null);
     final chips = <String>[
-      if (_it['year'] != null) '${_it['year']}',
+      if ((_it['year'] ?? _det['year']) != null) '${_it['year'] ?? _det['year']}',
       if (rate != null && rate > 0) '★ ${rate.toStringAsFixed(1)}',
       if (runtime > 0) _runtime(runtime),
       if ('${_it['lang'] ?? ''}'.isNotEmpty) '${_it['lang']}'.toUpperCase(),
@@ -838,6 +851,11 @@ class _VodDetailPageState extends State<VodDetailPage> {
                   Text(_isSeries ? trp('المنشئ: {d}', {'d': directors}) : trp('الإخراج: {d}', {'d': directors}), style: const TextStyle(color: kGrey, fontSize: 13.5)),
                 if (votes > 0) Text(trp('{n} تقييم', {'n': votes}), style: const TextStyle(color: kGrey, fontSize: 13.5)),
               ]),
+            ),
+          if (companies.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 10, 18, 0),
+              child: Text('${tr('الإنتاج')}: $companies', style: const TextStyle(color: kGrey, fontSize: 13.5)),
             ),
           if (cast.isNotEmpty) _castRow(cast),
           if (_isSeries) _episodes(),

@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'ha_cached_image.dart';
 import 'ha_service.dart';
 import 'sources/vod_sources.dart';
+import 'tmdb_meta.dart';
 import 'vod_poster.dart';
 
 /// يجلب ملصق العمل تلقائياً عندما لا تحمل قوائم الرئيسية أي رابط صورة،
@@ -15,7 +16,7 @@ class VodPosterResolver {
   static final Set<String> _busy = <String>{};
   static final Set<String> _failed = <String>{};
   static int _running = 0;
-  static const int _maxParallel = 8;
+  static const int _maxParallel = 16;
   static final List<Map<String, dynamic>> _queue = <Map<String, dynamic>>[];
 
   static String _key(Map<String, dynamic> item) => '${item['id'] ?? ''}';
@@ -54,7 +55,8 @@ class VodPosterResolver {
     try {
       Map<String, dynamic> det = <String, dynamic>{};
       if (VodSources.owns(item['id'])) {
-        det = await VodSources.hydrate(item);
+        det = await TmdbMeta.get(item); // TMDB أولاً، ثم المصدر نفسه
+        if (getVodPoster(det).isEmpty) det = await VodSources.hydrate(item);
       } else {
         final j = await HaService.vodDetails(item['id']);
         if (j['success'] == true) det = Map<String, dynamic>.from(j);
