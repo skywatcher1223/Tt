@@ -625,24 +625,43 @@ class HaService {
     if (ua.isNotEmpty) headers.putIfAbsent('User-Agent', () => ua);
     if (referer.isNotEmpty) headers.putIfAbsent('Referer', () => referer);
 
-    // GENRAL/DRAMA/VAVOO may return fallback URLs. Keep the primary URL first
-    // and preserve all valid alternatives so the player can fail over.
-    final alternatives = <String>[];
+    // Keep every provider result with its own headers. GENRAL may return
+    // different Referer/Cookie/User-Agent values for different servers.
+    final streams = <Map<String, dynamic>>[
+      <String, dynamic>{'url': url, 'headers': Map<String, String>.from(headers)},
+    ];
     final rawAlternatives = data['alternatives'];
     if (rawAlternatives is List) {
       for (final item in rawAlternatives) {
-        final candidate = '$item'.trim();
+        String candidate = '';
+        final candidateHeaders = <String, String>{};
+        if (item is Map) {
+          candidate = '${item['url'] ?? item['stream_url'] ?? ''}'.trim();
+          final h = item['headers'];
+          if (h is Map) {
+            h.forEach((key, value) {
+              if (key != null && value != null && '$key'.trim().isNotEmpty && '$value'.trim().isNotEmpty) {
+                candidateHeaders['$key'.trim()] = '$value'.trim();
+              }
+            });
+          }
+        } else {
+          candidate = '$item'.trim();
+        }
         if ((candidate.startsWith('http://') || candidate.startsWith('https://')) &&
-            candidate != url && !alternatives.contains(candidate)) {
-          alternatives.add(candidate);
+            !streams.any((entry) => entry['url'] == candidate)) {
+          streams.add(<String, dynamic>{
+            'url': candidate,
+            'headers': candidateHeaders.isEmpty ? Map<String, String>.from(headers) : candidateHeaders,
+          });
         }
       }
     }
     return <String, dynamic>{
       'url': url,
-      'alternatives': alternatives,
-      'urls': <String>[url, ...alternatives],
       'headers': headers,
+      'streams': streams,
+      'urls': streams.map((entry) => entry['url'] as String).toList(),
       'data': data,
     };
   }

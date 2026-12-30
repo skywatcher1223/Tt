@@ -58,6 +58,7 @@ class _PlayerPageState extends State<PlayerPage> {
   DateTime? _stableSince;
   List<String> _urls = <String>[];
   Map<String, String> _streamHeaders = <String, String>{};
+  Map<String, Map<String, String>> _streamHeadersByUrl = <String, Map<String, String>>{};
   bool _providerRefreshTried = false;
   int _u = 0;
   int _gen = 0; // رقم المحاولة: يتجاهل نتائج المحاولات القديمة
@@ -173,25 +174,26 @@ class _PlayerPageState extends State<PlayerPage> {
     // من Backend في كل فتح للمشغّل.
     List<String>? resolvedUrls;
     Map<String, String> resolvedHeaders = <String, String>{};
+    Map<String, Map<String, String>> resolvedHeadersByUrl = <String, Map<String, String>>{};
     if (HaService.isProviderLive(_ch)) {
       try {
         final resolved = await HaService.resolveLiveSource(_ch['id']);
         if (!mounted || gen != _gen) return;
-        final primary = '${resolved['url'] ?? ''}'.trim();
-        final fallback = resolved['alternatives'];
-        resolvedUrls = <String>[
-          if (primary.startsWith('http://') || primary.startsWith('https://')) primary,
-          if (fallback is List)
-            ...fallback
-                .map((item) => '$item'.trim())
-                .where((item) =>
-                    (item.startsWith('http://') || item.startsWith('https://')) &&
-                    item != primary),
-        ];
-        resolvedUrls = resolvedUrls.toSet().toList();
-        if (resolvedUrls.isEmpty) {
-          throw const HaException('GENRAL لم يُرجع روابط تشغيل صالحة');
+        final streams = resolved['streams'];
+        if (streams is List && streams.isNotEmpty) {
+          resolvedUrls = <String>[];
+          for (final item in streams) {
+            if (item is Map && item['url'] != null) {
+              final u = '${item['url']}'.trim();
+              if (u.isNotEmpty && !resolvedUrls.contains(u)) {
+                resolvedUrls.add(u);
+                final h = item['headers'];
+                resolvedHeadersByUrl[u] = h is Map ? Map<String, String>.from(h) : <String, String>{};
+              }
+            }
+          }
         }
+        resolvedUrls ??= <String>[resolved['url'] as String];
         resolvedHeaders = Map<String, String>.from(resolved['headers'] as Map);
       } on SessionExpired {
         return;
@@ -222,6 +224,7 @@ class _PlayerPageState extends State<PlayerPage> {
       _status = _isLive ? tr('جارٍ الاتصال بالبث…') : null;
       _urls = resolvedUrls ?? HaService.urlsOf(_ch);
       _streamHeaders = resolvedHeaders;
+      _streamHeadersByUrl = resolvedHeadersByUrl;
       if (preferUrl != null && preferUrl.isNotEmpty) {
         final k = _urls.indexOf(preferUrl);
         if (k > 0) {
@@ -260,7 +263,7 @@ class _PlayerPageState extends State<PlayerPage> {
       try {
         final uri = Uri.parse(_urls[_u]);
         final parsed = parseStreamSource(_urls[_u], _ch);
-        final headers = <String, String>{...parsed.headers, ..._streamHeaders};
+        final headers = <String, String>{...parsed.headers, ..._streamHeaders, ...?_streamHeadersByUrl[_urls[_u]]};
         c = await initStream(Uri.parse(parsed.url), const Duration(seconds: 20), headers: headers);
         if (!mounted || gen != _gen) {
           await c.dispose();
@@ -316,8 +319,7 @@ class _PlayerPageState extends State<PlayerPage> {
       try {
         final resolved = await HaService.resolveLiveSource(_ch['id']);
         if (!mounted || gen != _gen) return;
-        _urls = <String>[resolved['url'] as String];
-        _streamHeaders = Map<String, String>.from(resolved['headers'] as Map);
+        _applyResolvedProviderStreams(resolved);
         _u = 0;
         await _tryPlay(gen);
         return;
@@ -336,13 +338,36 @@ class _PlayerPageState extends State<PlayerPage> {
     }
   }
 
+  void _applyResolvedProviderStreams(Map<String, dynamic> resolved) {
+    _urls = <String>[];
+    _streamHeadersByUrl = <String, Map<String, String>>{};
+    final streams = resolved['streams'];
+    if (streams is List) {
+      for (final item in streams) {
+        if (item is! Map || item['url'] == null) continue;
+        final url = '${item['url']}'.trim();
+        if (url.isEmpty || _urls.contains(url)) continue;
+        _urls.add(url);
+        final rawHeaders = item['headers'];
+        _streamHeadersByUrl[url] = rawHeaders is Map
+            ? Map<String, String>.from(rawHeaders)
+            : <String, String>{};
+      }
+    }
+    if (_urls.isEmpty && '${resolved['url'] ?? ''}'.trim().isNotEmpty) {
+      final url = '${resolved['url']}'.trim();
+      _urls.add(url);
+      _streamHeadersByUrl[url] = Map<String, String>.from(resolved['headers'] as Map? ?? {});
+    }
+    _streamHeaders = Map<String, String>.from(resolved['headers'] as Map? ?? {});
+  }
+
   /// يجلب رابط المصدر (DramaLive/Vavoo/GENRAL) جديداً بعد انقطاع البث أثناء التشغيل.
   Future<void> _reloadProviderAfterError(int gen) async {
     try {
       final resolved = await HaService.resolveLiveSource(_ch['id']);
       if (!mounted || gen != _gen) return;
-      _urls = <String>[resolved['url'] as String];
-      _streamHeaders = Map<String, String>.from(resolved['headers'] as Map);
+      _applyResolvedProviderStreams(resolved);
       _u = 0;
       await _tryPlay(gen);
     } on SessionExpired {
