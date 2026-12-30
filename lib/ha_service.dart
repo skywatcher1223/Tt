@@ -575,8 +575,6 @@ class HaService {
   static bool isVavoo(Map<String, dynamic> c) =>
       '${c['source_type'] ?? ''}'.trim().toLowerCase() == 'vavoo';
 
-  /// GENRAL channels also store a provider identifier, not a permanent stream URL.
-  /// Resolve them through the same backend endpoint used by DramaLive and Vavoo.
   static bool isGenral(Map<String, dynamic> c) =>
       '${c['source_type'] ?? ''}'.trim().toLowerCase() == 'genral';
 
@@ -625,45 +623,18 @@ class HaService {
     if (ua.isNotEmpty) headers.putIfAbsent('User-Agent', () => ua);
     if (referer.isNotEmpty) headers.putIfAbsent('Referer', () => referer);
 
-    // Keep every provider result with its own headers. GENRAL may return
-    // different Referer/Cookie/User-Agent values for different servers.
-    final streams = <Map<String, dynamic>>[
-      <String, dynamic>{'url': url, 'headers': Map<String, String>.from(headers)},
-    ];
+    final alternatives = <String>[];
     final rawAlternatives = data['alternatives'];
     if (rawAlternatives is List) {
       for (final item in rawAlternatives) {
-        String candidate = '';
-        final candidateHeaders = <String, String>{};
-        if (item is Map) {
-          candidate = '${item['url'] ?? item['stream_url'] ?? ''}'.trim();
-          final h = item['headers'];
-          if (h is Map) {
-            h.forEach((key, value) {
-              if (key != null && value != null && '$key'.trim().isNotEmpty && '$value'.trim().isNotEmpty) {
-                candidateHeaders['$key'.trim()] = '$value'.trim();
-              }
-            });
-          }
-        } else {
-          candidate = '$item'.trim();
-        }
+        final candidate = '${item ?? ''}'.trim();
         if ((candidate.startsWith('http://') || candidate.startsWith('https://')) &&
-            !streams.any((entry) => entry['url'] == candidate)) {
-          streams.add(<String, dynamic>{
-            'url': candidate,
-            'headers': candidateHeaders.isEmpty ? Map<String, String>.from(headers) : candidateHeaders,
-          });
+            candidate != url && !alternatives.contains(candidate)) {
+          alternatives.add(candidate);
         }
       }
     }
-    return <String, dynamic>{
-      'url': url,
-      'headers': headers,
-      'streams': streams,
-      'urls': streams.map((entry) => entry['url'] as String).toList(),
-      'data': data,
-    };
+    return <String, dynamic>{'url': url, 'alternatives': alternatives, 'headers': headers, 'data': data};
   }
 
   /// توافق رجعي مع الاستدعاءات القديمة الخاصة بـ DramaLive.

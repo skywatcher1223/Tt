@@ -93,29 +93,13 @@ class _TvPageState extends State<TvPage> {
     await old?.dispose();
 
     List<String> urls = only != null ? <String>[only] : HaService.urlsOf(ch);
-    Map<String, String> providerHeaders = <String, String>{};
-    final providerHeadersByUrl = <String, Map<String, String>>{};
+    Map<String, String> dramaHeaders = <String, String>{};
     if (only == null && HaService.isProviderLive(ch)) {
       try {
         final resolved = await HaService.resolveLiveSource(ch['id']);
         if (!mounted || my != _token) return;
-        final streams = resolved['streams'];
-        if (streams is List && streams.isNotEmpty) {
-          urls = <String>[];
-          for (final item in streams) {
-            if (item is Map && item['url'] != null) {
-              final u = '${item['url']}'.trim();
-              if (u.isNotEmpty && !urls.contains(u)) {
-                urls.add(u);
-                final h = item['headers'];
-                providerHeadersByUrl[u] = h is Map ? Map<String, String>.from(h) : <String, String>{};
-              }
-            }
-          }
-        } else {
-          urls = <String>[resolved['url'] as String];
-          providerHeaders = Map<String, String>.from(resolved['headers'] as Map);
-        }
+        urls = <String>[resolved['url'] as String, ...List<String>.from(resolved['alternatives'] as List? ?? const <String>[])];
+        dramaHeaders = Map<String, String>.from(resolved['headers'] as Map);
       } on SessionExpired {
         return;
       } catch (_) {
@@ -135,7 +119,7 @@ class _TvPageState extends State<TvPage> {
       VideoPlayerController? c;
       try {
         final parsed = parseStreamSource(urls[index], ch);
-        final headers = <String, String>{...parsed.headers, ...providerHeaders, ...?providerHeadersByUrl[urls[index]]};
+        final headers = <String, String>{...parsed.headers, ...dramaHeaders};
         c = await initStream(Uri.parse(parsed.url), const Duration(seconds: 15), headers: headers);
         if (!mounted || my != _token) {
           await c.dispose();
