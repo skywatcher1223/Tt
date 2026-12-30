@@ -177,7 +177,21 @@ class _PlayerPageState extends State<PlayerPage> {
       try {
         final resolved = await HaService.resolveLiveSource(_ch['id']);
         if (!mounted || gen != _gen) return;
-        resolvedUrls = List<String>.from(resolved['urls'] as List);
+        final primary = '${resolved['url'] ?? ''}'.trim();
+        final fallback = resolved['alternatives'];
+        resolvedUrls = <String>[
+          if (primary.startsWith('http://') || primary.startsWith('https://')) primary,
+          if (fallback is List)
+            ...fallback
+                .map((item) => '$item'.trim())
+                .where((item) =>
+                    (item.startsWith('http://') || item.startsWith('https://')) &&
+                    item != primary),
+        ];
+        resolvedUrls = resolvedUrls.toSet().toList();
+        if (resolvedUrls.isEmpty) {
+          throw const HaException('GENRAL لم يُرجع روابط تشغيل صالحة');
+        }
         resolvedHeaders = Map<String, String>.from(resolved['headers'] as Map);
       } on SessionExpired {
         return;
@@ -302,7 +316,7 @@ class _PlayerPageState extends State<PlayerPage> {
       try {
         final resolved = await HaService.resolveLiveSource(_ch['id']);
         if (!mounted || gen != _gen) return;
-        _urls = List<String>.from(resolved['urls'] as List);
+        _urls = <String>[resolved['url'] as String];
         _streamHeaders = Map<String, String>.from(resolved['headers'] as Map);
         _u = 0;
         await _tryPlay(gen);
@@ -327,7 +341,7 @@ class _PlayerPageState extends State<PlayerPage> {
     try {
       final resolved = await HaService.resolveLiveSource(_ch['id']);
       if (!mounted || gen != _gen) return;
-      _urls = List<String>.from(resolved['urls'] as List);
+      _urls = <String>[resolved['url'] as String];
       _streamHeaders = Map<String, String>.from(resolved['headers'] as Map);
       _u = 0;
       await _tryPlay(gen);

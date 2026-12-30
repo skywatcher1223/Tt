@@ -611,20 +611,6 @@ class HaService {
       throw const HaException('السيرفر لم يرجع رابط بث صالحاً');
     }
 
-    // بعض قنوات GENRAL تعيد أكثر من سيرفر؛ احتفظ بها كروابط احتياطية
-    // حتى يستطيع المشغّل تجربة الرابط التالي عند فشل الأول.
-    final urls = <String>[url];
-    final rawAlternatives = data['alternatives'];
-    if (rawAlternatives is List) {
-      for (final item in rawAlternatives) {
-        final candidate = '${item ?? ''}'.trim();
-        if ((candidate.startsWith('http://') || candidate.startsWith('https://')) &&
-            !urls.contains(candidate)) {
-          urls.add(candidate);
-        }
-      }
-    }
-
     final headers = <String, String>{};
     final rawHeaders = data['headers'];
     if (rawHeaders is Map) {
@@ -639,7 +625,26 @@ class HaService {
     if (ua.isNotEmpty) headers.putIfAbsent('User-Agent', () => ua);
     if (referer.isNotEmpty) headers.putIfAbsent('Referer', () => referer);
 
-    return <String, dynamic>{'url': url, 'urls': urls, 'headers': headers, 'data': data};
+    // GENRAL/DRAMA/VAVOO may return fallback URLs. Keep the primary URL first
+    // and preserve all valid alternatives so the player can fail over.
+    final alternatives = <String>[];
+    final rawAlternatives = data['alternatives'];
+    if (rawAlternatives is List) {
+      for (final item in rawAlternatives) {
+        final candidate = '$item'.trim();
+        if ((candidate.startsWith('http://') || candidate.startsWith('https://')) &&
+            candidate != url && !alternatives.contains(candidate)) {
+          alternatives.add(candidate);
+        }
+      }
+    }
+    return <String, dynamic>{
+      'url': url,
+      'alternatives': alternatives,
+      'urls': <String>[url, ...alternatives],
+      'headers': headers,
+      'data': data,
+    };
   }
 
   /// توافق رجعي مع الاستدعاءات القديمة الخاصة بـ DramaLive.

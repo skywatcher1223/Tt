@@ -98,7 +98,7 @@ class _TvPageState extends State<TvPage> {
       try {
         final resolved = await HaService.resolveLiveSource(ch['id']);
         if (!mounted || my != _token) return;
-        urls = List<String>.from(resolved['urls'] as List);
+        urls = <String>[resolved['url'] as String];
         providerHeaders = Map<String, String>.from(resolved['headers'] as Map);
       } on SessionExpired {
         return;
