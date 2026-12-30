@@ -611,6 +611,20 @@ class HaService {
       throw const HaException('السيرفر لم يرجع رابط بث صالحاً');
     }
 
+    // بعض قنوات GENRAL تعيد أكثر من سيرفر؛ احتفظ بها كروابط احتياطية
+    // حتى يستطيع المشغّل تجربة الرابط التالي عند فشل الأول.
+    final urls = <String>[url];
+    final rawAlternatives = data['alternatives'];
+    if (rawAlternatives is List) {
+      for (final item in rawAlternatives) {
+        final candidate = '${item ?? ''}'.trim();
+        if ((candidate.startsWith('http://') || candidate.startsWith('https://')) &&
+            !urls.contains(candidate)) {
+          urls.add(candidate);
+        }
+      }
+    }
+
     final headers = <String, String>{};
     final rawHeaders = data['headers'];
     if (rawHeaders is Map) {
@@ -625,7 +639,7 @@ class HaService {
     if (ua.isNotEmpty) headers.putIfAbsent('User-Agent', () => ua);
     if (referer.isNotEmpty) headers.putIfAbsent('Referer', () => referer);
 
-    return <String, dynamic>{'url': url, 'headers': headers, 'data': data};
+    return <String, dynamic>{'url': url, 'urls': urls, 'headers': headers, 'data': data};
   }
 
   /// توافق رجعي مع الاستدعاءات القديمة الخاصة بـ DramaLive.

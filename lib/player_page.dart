@@ -177,7 +177,7 @@ class _PlayerPageState extends State<PlayerPage> {
       try {
         final resolved = await HaService.resolveLiveSource(_ch['id']);
         if (!mounted || gen != _gen) return;
-        resolvedUrls = <String>[resolved['url'] as String];
+        resolvedUrls = List<String>.from(resolved['urls'] as List);
         resolvedHeaders = Map<String, String>.from(resolved['headers'] as Map);
       } on SessionExpired {
         return;
@@ -302,7 +302,7 @@ class _PlayerPageState extends State<PlayerPage> {
       try {
         final resolved = await HaService.resolveLiveSource(_ch['id']);
         if (!mounted || gen != _gen) return;
-        _urls = <String>[resolved['url'] as String];
+        _urls = List<String>.from(resolved['urls'] as List);
         _streamHeaders = Map<String, String>.from(resolved['headers'] as Map);
         _u = 0;
         await _tryPlay(gen);
@@ -327,7 +327,7 @@ class _PlayerPageState extends State<PlayerPage> {
     try {
       final resolved = await HaService.resolveLiveSource(_ch['id']);
       if (!mounted || gen != _gen) return;
-      _urls = <String>[resolved['url'] as String];
+      _urls = List<String>.from(resolved['urls'] as List);
       _streamHeaders = Map<String, String>.from(resolved['headers'] as Map);
       _u = 0;
       await _tryPlay(gen);
