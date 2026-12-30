@@ -575,8 +575,11 @@ class HaService {
   static bool isVavoo(Map<String, dynamic> c) =>
       '${c['source_type'] ?? ''}'.trim().toLowerCase() == 'vavoo';
 
+  static bool isGenral(Map<String, dynamic> c) =>
+      '${c['source_type'] ?? ''}'.trim().toLowerCase() == 'genral';
+
   static bool isProviderLive(Map<String, dynamic> c) =>
-      isDramaLive(c) || isVavoo(c);
+      isDramaLive(c) || isVavoo(c) || isGenral(c);
 
   /// يطلب رابط بث حي متجدداً من Backend حسب source_type المخزن للقناة.
   /// المسار موحّد في السيرفر: GET /stream/resolve/:id.
