@@ -169,7 +169,7 @@ class _PlayerPageState extends State<PlayerPage> {
       } catch (_) {}
       if (!mounted || gen != _gen) return;
     }
-    // مصادر البث الحي (DramaLive وVavoo) لا تخزّن رابطاً ثابتاً في جدول القنوات؛ نطلب رابطاً جديداً
+    // مصادر البث الحي (DramaLive وVavoo وGENRAL) لا تخزّن رابطاً ثابتاً في جدول القنوات؛ نطلب رابطاً جديداً
     // من Backend في كل فتح للمشغّل.
     List<String>? resolvedUrls;
     Map<String, String> resolvedHeaders = <String, String>{};
@@ -296,7 +296,7 @@ class _PlayerPageState extends State<PlayerPage> {
         }
       }
     }
-    // إذا انتهت محاولة رابط المصدر (DramaLive/Vavoo)، نطلب رابطاً متجدداً مرة واحدة فقط.
+    // إذا انتهت محاولة رابط المصدر (DramaLive/Vavoo/GENRAL)، نطلب رابطاً متجدداً مرة واحدة فقط.
     if (mounted && gen == _gen && HaService.isProviderLive(_ch) && !_providerRefreshTried) {
       _providerRefreshTried = true;
       try {
@@ -322,7 +322,7 @@ class _PlayerPageState extends State<PlayerPage> {
     }
   }
 
-  /// يجلب رابط المصدر (DramaLive/Vavoo) جديداً بعد انقطاع البث أثناء التشغيل.
+  /// يجلب رابط المصدر (DramaLive/Vavoo/GENRAL) جديداً بعد انقطاع البث أثناء التشغيل.
   Future<void> _reloadProviderAfterError(int gen) async {
     try {
       final resolved = await HaService.resolveLiveSource(_ch['id']);
@@ -370,7 +370,7 @@ class _PlayerPageState extends State<PlayerPage> {
     _failover(c);
   }
 
-  /// الرابط التالي، ثم تجديد رابط المزوّد (VAVOO/DRAMA) إن لم يُجرَّب، وإلا حالة الفشل.
+  /// الرابط التالي، ثم تجديد رابط المزوّد (VAVOO/DRAMA/GENRAL) إن لم يُجرَّب، وإلا حالة الفشل.
   bool get _canFailover => _u + 1 < _urls.length || (HaService.isProviderLive(_ch) && !_providerRefreshTried);
 
   void _failover(VideoPlayerController c, {bool savePos = false}) {
@@ -1120,13 +1120,13 @@ class _PlayerPageState extends State<PlayerPage> {
   }
 
   /// يدخل PiP النظام ويبقي القناة عائمة عند مغادرة التطبيق.
-  /// مخفي لقنوات DRAMA: تجديد رابطها عند الانقطاع يعمل داخل هذه الصفحة فقط.
+  /// مخفي لقنوات المصادر المزوّدة (DRAMA/VAVOO/GENRAL): تجديد رابطها عند الانقطاع يعمل داخل هذه الصفحة فقط.
   Future<void> _toFloating() async {
     final c = _c;
     if (_locked || !_isLive) return;
     final ready = c != null && c.value.isInitialized && !c.value.hasError;
     if (_isProviderSource || !ready) {
-      // DRAMA، أو البث لم يبدأ بعد: نبقي هذه الصفحة حيّة ونكتفي بـPiP النظام
+      // مصدر مزوّد، أو البث لم يبدأ بعد: نبقي هذه الصفحة حيّة ونكتفي بـPiP النظام
       final ok = await PipService.enterSystemPip();
       if (!ok && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('الصورة المصغّرة غير مدعومة على هذا الجهاز')));

@@ -1,6 +1,6 @@
 // floating_player.dart — نافذة البث العائمة (PiP داخل التطبيق).
 // يتسلّم الـcontroller الجاري من PlayerPage دون فتح اتصال جديد، ويبقيه يعمل فوق كل الصفحات.
-// لا يحتوي أي منطق خاص بـDRAMA: قنوات DRAMA لا تُرسَل إلى هنا (الزر مخفي لها في PlayerPage).
+// لا يحتوي أي منطق خاص بـDRAMA: قنوات DRAMA/VAVOO/GENRAL لا تُرسَل إلى هنا (الزر مخفي لها في PlayerPage).
 import 'dart:async';
 import 'dart:math' as math;
 

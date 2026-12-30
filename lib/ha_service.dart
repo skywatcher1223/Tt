@@ -575,6 +575,8 @@ class HaService {
   static bool isVavoo(Map<String, dynamic> c) =>
       '${c['source_type'] ?? ''}'.trim().toLowerCase() == 'vavoo';
 
+  /// GENRAL channels also store a provider identifier, not a permanent stream URL.
+  /// Resolve them through the same backend endpoint used by DramaLive and Vavoo.
   static bool isGenral(Map<String, dynamic> c) =>
       '${c['source_type'] ?? ''}'.trim().toLowerCase() == 'genral';
 
