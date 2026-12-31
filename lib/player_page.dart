@@ -175,7 +175,7 @@ class _PlayerPageState extends State<PlayerPage> {
     Map<String, String> resolvedHeaders = <String, String>{};
     if (HaService.isProviderLive(_ch)) {
       try {
-        final resolved = await HaService.resolveProviderLiveSource(_ch);
+        final resolved = await HaService.resolveLiveSource(_ch['id']);
         if (!mounted || gen != _gen) return;
         resolvedUrls = <String>[resolved['url'] as String, ...List<String>.from(resolved['alternatives'] as List? ?? const <String>[])];
         resolvedHeaders = Map<String, String>.from(resolved['headers'] as Map);
@@ -247,7 +247,12 @@ class _PlayerPageState extends State<PlayerPage> {
         final uri = Uri.parse(_urls[_u]);
         final parsed = parseStreamSource(_urls[_u], _ch);
         final headers = <String, String>{...parsed.headers, ..._streamHeaders};
-        c = await initStream(Uri.parse(parsed.url), const Duration(seconds: 20), headers: headers);
+        c = await initStream(
+          Uri.parse(parsed.url),
+          const Duration(seconds: 20),
+          headers: headers,
+          useBrowserUserAgent: _isLive,
+        );
         if (!mounted || gen != _gen) {
           await c.dispose();
           return;
@@ -300,7 +305,7 @@ class _PlayerPageState extends State<PlayerPage> {
     if (mounted && gen == _gen && HaService.isProviderLive(_ch) && !_providerRefreshTried) {
       _providerRefreshTried = true;
       try {
-        final resolved = await HaService.resolveProviderLiveSource(_ch);
+        final resolved = await HaService.resolveLiveSource(_ch['id']);
         if (!mounted || gen != _gen) return;
         _urls = <String>[resolved['url'] as String, ...List<String>.from(resolved['alternatives'] as List? ?? const <String>[])];
         _streamHeaders = Map<String, String>.from(resolved['headers'] as Map);
@@ -325,7 +330,7 @@ class _PlayerPageState extends State<PlayerPage> {
   /// يجلب رابط المصدر (بما فيه Yacine) جديداً بعد انقطاع البث أثناء التشغيل.
   Future<void> _reloadProviderAfterError(int gen) async {
     try {
-      final resolved = await HaService.resolveProviderLiveSource(_ch);
+      final resolved = await HaService.resolveLiveSource(_ch['id']);
       if (!mounted || gen != _gen) return;
       _urls = <String>[resolved['url'] as String, ...List<String>.from(resolved['alternatives'] as List? ?? const <String>[])];
       _streamHeaders = Map<String, String>.from(resolved['headers'] as Map);

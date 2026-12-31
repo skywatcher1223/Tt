@@ -8,7 +8,6 @@ import 'dart:math';
 import 'package:android_id/android_id.dart';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:package_info_plus/package_info_plus.dart';
@@ -76,7 +75,6 @@ class HaService {
     defaultValue: 'https://ha-tv-server.onrender.com',
   );
   static const deviceType = 'phone';
-  static const MethodChannel _nativeYacine = MethodChannel('com.hatv/security');
 
   static const _storage = FlutterSecureStorage();
   static const _timeout = Duration(seconds: 40); // الخطة المجانية: السيرفر قد يحتاج ~30 ثانية ليستيقظ
@@ -581,7 +579,7 @@ class HaService {
       '${c['source_type'] ?? ''}'.trim().toLowerCase() == 'genral';
 
   /// Yacine يخزّن معرّف القناة بصيغة yacine:// ولا يملك رابط بث ثابتاً.
-  /// يتم استخراج رابط البث محلياً على Android عند التشغيل أو عند فشل البث.
+  /// يجب حلّ الرابط من Backend عند كل تشغيل أو عند فشل البث.
   static bool isYacine(Map<String, dynamic> c) =>
       '${c['source_type'] ?? ''}'.trim().toLowerCase() == 'yacine' ||
       '${c['primary_url'] ?? ''}'.trim().toLowerCase().startsWith('yacine://');
@@ -589,54 +587,7 @@ class HaService {
   static bool isProviderLive(Map<String, dynamic> c) =>
       isDramaLive(c) || isVavoo(c) || isGenral(c) || isYacine(c);
 
-  /// يستخرج رابط Yacine محلياً على جهاز Android؛ لا يمرّ طلب التشغيل عبر Render.
-  static Future<Map<String, dynamic>> resolveYacineLocal(Map<String, dynamic> channel) async {
-    final raw = '${channel['primary_url'] ?? ''}'.trim();
-    final id = raw.toLowerCase().startsWith('yacine://') ? raw.substring(9).trim() : raw;
-    if (id.isEmpty || !RegExp(r'^[A-Za-z0-9_-]{1,180}$').hasMatch(id)) {
-      throw const HaException('معرّف قناة Yacine غير صالح أو غير موجود');
-    }
-    if (!Platform.isAndroid) {
-      throw const HaException('تشغيل Yacine المحلي متاح حالياً على Android فقط');
-    }
-    try {
-      final rawResult = await _nativeYacine.invokeMethod<List<dynamic>>(
-        'resolveYacine',
-        <String, dynamic>{'id': id, 'name': '${channel['name'] ?? ''}'},
-      );
-      final streams = rawResult ?? const <dynamic>[];
-      final valid = <Map<String, dynamic>>[];
-      for (final item in streams) {
-        if (item is! Map) continue;
-        final row = Map<String, dynamic>.from(item);
-        final url = '${row['url'] ?? ''}'.trim();
-        if (!url.startsWith('http://') && !url.startsWith('https://')) continue;
-        valid.add(row);
-      }
-      if (valid.isEmpty) throw const HaException('Yacine لم يرجع رابط بث صالحاً لهذه القناة');
-      final first = valid.first;
-      final headers = <String, String>{};
-      final rawHeaders = first['headers'];
-      if (rawHeaders is Map) {
-        rawHeaders.forEach((key, value) {
-          final k = '$key'.trim(), v = '$value'.trim();
-          if (k.isNotEmpty && v.isNotEmpty && value != null) headers[k] = v;
-        });
-      }
-      final alternatives = valid.skip(1).map((e) => '${e['url']}').where((u) => u.isNotEmpty).toList();
-      return <String, dynamic>{'url': first['url'], 'alternatives': alternatives, 'headers': headers, 'data': first};
-    } on PlatformException catch (e) {
-      throw HaException(e.message?.trim().isNotEmpty == true ? e.message! : 'تعذّر استخراج رابط Yacine من الهاتف');
-    } on MissingPluginException {
-      throw const HaException('مكوّن Yacine غير موجود في هذه النسخة من التطبيق؛ أعد بناء APK');
-    }
-  }
-
-  /// يختار مكان الحل حسب المصدر: Yacine محلياً، وباقي المزوّدين من Backend.
-  static Future<Map<String, dynamic>> resolveProviderLiveSource(Map<String, dynamic> channel) =>
-      isYacine(channel) ? resolveYacineLocal(channel) : resolveLiveSource(channel['id']);
-
-  /// يطلب رابط بث حي متجدداً من Backend للمصادر التي تعمل عبر السيرفر.
+  /// يطلب رابط بث حي متجدداً من Backend حسب source_type المخزن للقناة.
   /// المسار موحّد في السيرفر: GET /stream/resolve/:id.
   static Future<Map<String, dynamic>> resolveLiveSource(dynamic channelId) async {
     final id = '${channelId ?? ''}'.trim();

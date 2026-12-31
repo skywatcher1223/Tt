@@ -56,6 +56,28 @@ class NetInfo {
   }
 }
 
+/// ترويسات موحّدة للفحص وExoPlayer؛ بعض مزوّدي البث يرفضون اختلاف User-Agent بين الطلبين.
+const String _defaultStreamUserAgent =
+    'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36';
+
+Map<String, String> _streamRequestHeaders(
+  Map<String, String> headers, {
+  bool useBrowserUserAgent = false,
+}) {
+  final result = <String, String>{};
+  var hasUserAgent = false;
+  for (final entry in headers.entries) {
+    final key = entry.key.trim();
+    if (key.isEmpty) continue;
+    if (key.toLowerCase() == 'user-agent') hasUserAgent = true;
+    result[key] = entry.value;
+  }
+  if (useBrowserUserAgent && !hasUserAgent) {
+    result['User-Agent'] = _defaultStreamUserAgent;
+  }
+  return result;
+}
+
 /// تلميح الصيغة: ExoPlayer يخمّن من امتداد الرابط فقط؛ روابط .mpd (DASH) و .m3u8 (HLS) بمعاملات أو بلا امتداد تفشل بدونه.
 VideoFormat? streamFormatHint(Uri u) {
   final p = u.path.toLowerCase();
@@ -70,10 +92,10 @@ VideoFormat? streamFormatHint(Uri u) {
 Future<VideoFormat?> sniffStreamFormat(Uri u, [Map<String, String> headers = const <String, String>{}]) async {
   if (u.scheme != 'http' && u.scheme != 'https') return null;
   final hc = HttpClient()..connectionTimeout = const Duration(seconds: 5);
+  final requestHeaders = _streamRequestHeaders(headers);
   try {
     final req = await hc.getUrl(u).timeout(const Duration(seconds: 5));
-    req.headers.set('User-Agent', 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36');
-    headers.forEach((k, v) {
+    requestHeaders.forEach((k, v) {
       try {
         req.headers.set(k, v);
       } catch (_) {}
@@ -88,8 +110,9 @@ Future<VideoFormat?> sniffStreamFormat(Uri u, [Map<String, String> headers = con
     }
     if (buf.isEmpty) return null;
     final txt = utf8.decode(buf.take(2048).toList(), allowMalformed: true);
-    if (txt.contains('#EXTM3U') || ct.contains('mpegurl')) return VideoFormat.hls;
-    if (txt.contains('<MPD') || ct.contains('dash+xml')) return VideoFormat.dash;
+    final normalizedText = txt.replaceFirst('\uFEFF', '').toUpperCase();
+    if (normalizedText.contains('#EXTM3U') || ct.contains('mpegurl')) return VideoFormat.hls;
+    if (normalizedText.contains('<MPD') || ct.contains('dash+xml')) return VideoFormat.dash;
     if (buf.first == 0x47 || ct.contains('mp2t') || ct.contains('video/')) return VideoFormat.other;
     return null;
   } catch (_) {
@@ -101,20 +124,34 @@ Future<VideoFormat?> sniffStreamFormat(Uri u, [Map<String, String> headers = con
 
 /// ينشئ المشغّل ويهيّئه: يجرّب الصيغة المكتشفة (محتوى ثم امتداد)، ثم يجرّب بقية الصيغ إن فشل.
 /// يرمي الخطأ الأخير إن فشلت كلها (فيكمل المستدعي إلى الرابط البديل كما قبل).
-Future<VideoPlayerController> initStream(Uri uri, Duration timeout, {Map<String, String> headers = const <String, String>{}}) async {
+Future<VideoPlayerController> initStream(
+  Uri uri,
+  Duration timeout, {
+  Map<String, String> headers = const <String, String>{},
+  bool useBrowserUserAgent = false,
+}) async {
   if (uri.scheme == 'file') {
     final c = VideoPlayerController.file(File(uri.toFilePath()));
-    await c.initialize().timeout(timeout);
-    return c;
+    try {
+      await c.initialize().timeout(timeout);
+      return c;
+    } catch (_) {
+      await c.dispose();
+      rethrow;
+    }
   }
   // امتداد معروف: نبدأ التهيئة فوراً بلا طلب فحص مسبق (يوفّر جولة شبكة كاملة)؛ الفشل يجرّب بقية الصيغ أدناه.
-  final first = streamFormatHint(uri) ?? await sniffStreamFormat(uri, headers);
+  final requestHeaders = _streamRequestHeaders(
+    headers,
+    useBrowserUserAgent: useBrowserUserAgent,
+  );
+  final first = streamFormatHint(uri) ?? await sniffStreamFormat(uri, requestHeaders);
   final order = <VideoFormat?>[first, ...<VideoFormat?>[VideoFormat.hls, VideoFormat.dash, VideoFormat.other, null].where((f) => f != first)];
   Object? err;
   for (var i = 0; i < order.length; i++) {
     // التجارب الإضافية أقصر كي لا يطول الانتظار
     final t = i == 0 ? timeout : const Duration(seconds: 8);
-    final c = VideoPlayerController.networkUrl(uri, formatHint: order[i], httpHeaders: headers);
+    final c = VideoPlayerController.networkUrl(uri, formatHint: order[i], httpHeaders: requestHeaders);
     try {
       await c.initialize().timeout(t);
       return c;

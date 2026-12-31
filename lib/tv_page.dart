@@ -96,7 +96,7 @@ class _TvPageState extends State<TvPage> {
     Map<String, String> providerHeaders = <String, String>{};
     if (only == null && HaService.isProviderLive(ch)) {
       try {
-        final resolved = await HaService.resolveProviderLiveSource(ch);
+        final resolved = await HaService.resolveLiveSource(ch['id']);
         if (!mounted || my != _token) return;
         urls = <String>[resolved['url'] as String, ...List<String>.from(resolved['alternatives'] as List? ?? const <String>[])];
         providerHeaders = Map<String, String>.from(resolved['headers'] as Map);
@@ -120,7 +120,12 @@ class _TvPageState extends State<TvPage> {
       try {
         final parsed = parseStreamSource(urls[index], ch);
         final headers = <String, String>{...parsed.headers, ...providerHeaders};
-        c = await initStream(Uri.parse(parsed.url), const Duration(seconds: 15), headers: headers);
+        c = await initStream(
+          Uri.parse(parsed.url),
+          const Duration(seconds: 15),
+          headers: headers,
+          useBrowserUserAgent: true,
+        );
         if (!mounted || my != _token) {
           await c.dispose();
           return;
