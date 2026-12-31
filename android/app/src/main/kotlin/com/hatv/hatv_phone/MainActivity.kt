@@ -14,6 +14,8 @@ import android.provider.Settings
 import android.view.WindowManager
 import androidx.core.content.FileProvider
 import com.ryanheise.audioservice.AudioServiceActivity
+import adapters.Yacine
+import app.anashot.api.Stream
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
@@ -21,8 +23,6 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import java.security.KeyStore
 import java.security.MessageDigest
-import dalvik.system.DexClassLoader
-import app.anashot.api.ChannelProvider
 import java.util.concurrent.Executors
 
 /**
@@ -37,10 +37,8 @@ class MainActivity : AudioServiceActivity() { // مطلوب للتشغيل في 
     private var pipReady = false // يضبطه Dart: true فقط أثناء مشغّل القنوات
     private var pipSuppressed = false // أثناء فتح مشغّل خارجي لا ندخل PiP
     private val yacineLock = Any()
-    @Volatile private var yacineProvider: Any? = null
-    @Volatile private var yacineChannels: List<app.anashot.api.Channel>? = null
+    @Volatile private var yacineProvider: Yacine? = null
     private val yacineExecutor = Executors.newSingleThreadExecutor()
-    private val yacineJarSha256 = "8363e6b36a2cf6caf2d40e91c571d6689506a9a1312fd69f86074289ac6abc14"
 
     // تطبيقات التقاط الشبكة/الاعتراض المعروفة (يجب أن تكون مذكورة أيضاً في <queries> داخل AndroidManifest.xml)
     private val captureApps = arrayOf(
@@ -79,16 +77,18 @@ class MainActivity : AudioServiceActivity() { // مطلوب للتشغيل في 
             when (call.method) {
                 "resolveYacine" -> {
                     val id = call.argument<String>("id")?.trim().orEmpty()
-                    if (id.isBlank() || !id.matches(Regex("[A-Za-z0-9_:-]{1,220}"))) {
+                    if (!id.matches(Regex("[A-Za-z0-9_-]{1,180}"))) {
                         result.error("YACINE_BAD_ID", "معرّف قناة Yacine غير صالح", null)
                     } else {
+                        val name = call.argument<String>("name")?.trim().orEmpty()
                         yacineExecutor.execute {
                             try {
-                                val name = call.argument<String>("name")?.trim().orEmpty()
                                 val streams = resolveYacineStreams(id, name)
                                 runOnUiThread { result.success(streams) }
                             } catch (e: Throwable) {
-                                runOnUiThread { result.error("YACINE_RESOLVE_FAILED", e.message ?: "تعذّر تشغيل قناة Yacine", null) }
+                                runOnUiThread {
+                                    result.error("YACINE_RESOLVE_FAILED", e.message ?: "تعذّر تشغيل قناة Yacine", null)
+                                }
                             }
                         }
                     }
@@ -129,79 +129,45 @@ class MainActivity : AudioServiceActivity() { // مطلوب للتشغيل في 
         }
     }
 
-    private fun resolveYacineStreams(channelRef: String, channelName: String): List<Map<String, Any?>> {
-        val provider = synchronized(yacineLock) {
-            yacineProvider ?: run {
-                val jar = File(noBackupFilesDir, "providers/yacine.jar")
-                jar.parentFile?.mkdirs()
-                if (!jar.isFile || sha256(jar) != yacineJarSha256) {
-                    assets.open("yacine/yacine.jar").use { input -> jar.outputStream().use { output -> input.copyTo(output) } }
-                }
-                require(sha256(jar) == yacineJarSha256) { "فشل التحقق من مكتبة Yacine" }
-                val optimized = File(codeCacheDir, "yacine-dex").apply { mkdirs() }
-                val loader = DexClassLoader(jar.absolutePath, optimized.absolutePath, null, classLoader)
-                val instance = loader.loadClass("adapters.Yacine").getDeclaredConstructor().newInstance()
-                val id = instance.javaClass.getMethod("getId").invoke(instance)?.toString()
-                require(id == "yacine") { "هوية Yacine Provider غير صحيحة" }
-                val initStorage = instance.javaClass.methods.firstOrNull { it.name == "initStorage" && it.parameterTypes.size == 1 }
-                initStorage?.invoke(instance, File(noBackupFilesDir, "yacine-state").apply { mkdirs() })
-                instance.javaClass.getMethod("selfTest").invoke(instance)
-                yacineProvider = instance
-                instance
-            }
-        }
 
-        val resolve = provider.javaClass.getMethod("resolve", String::class.java)
-        // ChannelProvider is the AnaShot channel-only contract. Prefer its opaque channel ref
-        // instead of guessing whether the backend ID is an event or a channel identifier.
-        val listed = runCatching {
-            yacineChannels ?: (provider as? ChannelProvider)?.listChannels()?.also { yacineChannels = it }
-        }.getOrNull().orEmpty()
-        val normalizedName = channelName.trim().lowercase().replace(Regex("\\s+"), " ")
-        val matched = listed.firstOrNull { it.ref == channelRef }
-            ?: listed.firstOrNull { it.ref.substringAfterLast(':').substringAfterLast('/') == channelRef }
-            ?: if (normalizedName.isNotEmpty()) listed.firstOrNull {
-                it.name.trim().lowercase().replace(Regex("\\s+"), " ") == normalizedName
-            } else null
-        val preferredRef = matched?.ref ?: channelRef
-        val candidates = if (preferredRef.startsWith("channel:") || preferredRef.startsWith("event:")) listOf(preferredRef)
-            else listOf(preferredRef, "channel:$preferredRef", "event:$preferredRef")
-        var lastError: Throwable? = null
-        for (ref in candidates.distinct()) {
-            try {
-                val value = resolve.invoke(provider, ref) as? List<*> ?: emptyList<Any>()
-                val streams = value.mapNotNull { stream ->
-                    if (stream == null) return@mapNotNull null
-                    val type = stream.javaClass
-                    val url = type.getMethod("getUrl").invoke(stream)?.toString().orEmpty()
-                    if (!url.startsWith("http://") && !url.startsWith("https://")) return@mapNotNull null
-                    @Suppress("UNCHECKED_CAST")
-                    val headers = (type.getMethod("getHeaders").invoke(stream) as? Map<Any?, Any?>)
-                        ?.entries?.associate { it.key.toString() to it.value.toString() } ?: emptyMap()
-                    val format = type.getMethod("getFormat").invoke(stream)?.toString() ?: "AUTO"
-                    val quality = runCatching { type.getMethod("getQuality").invoke(stream)?.toString() }.getOrNull()
-                    val expires = runCatching { type.getMethod("getExpiresUtc").invoke(stream) as? Long }.getOrNull()
-                    mapOf("url" to url, "headers" to headers, "format" to format, "quality" to quality, "expiresUtc" to expires)
-                }
-                if (streams.isNotEmpty()) return streams
-            } catch (e: Throwable) {
-                lastError = e.cause ?: e
-            }
-        }
-        throw IllegalStateException(lastError?.message ?: "Yacine Provider لم يرجع رابط بث لهذه القناة")
+    override fun onDestroy() {
+        yacineExecutor.shutdownNow()
+        super.onDestroy()
     }
 
-    private fun sha256(file: File): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-        file.inputStream().use { input ->
-            val buffer = ByteArray(8192)
-            while (true) {
-                val count = input.read(buffer)
-                if (count <= 0) break
-                digest.update(buffer, 0, count)
-            }
+    /** مزوّد Yacine الأصلي من AnaShot؛ كل طلبات الشبكة تعمل على yacineExecutor. */
+    private fun getYacineProvider(): Yacine = synchronized(yacineLock) {
+        yacineProvider ?: Yacine().also { provider ->
+            provider.initStorage(File(noBackupFilesDir, "yacine-state").apply { mkdirs() })
+            provider.selfTest()
+            yacineProvider = provider
         }
-        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private fun resolveYacineStreams(id: String, channelName: String): List<Map<String, Any?>> {
+        val provider = getYacineProvider()
+        var streams: List<Stream> = provider.resolve("channel:$id")
+
+        // إذا أصبح معرّف الكتالوج قديماً، حدّث القائمة محلياً وحاول مطابقة الاسم من جديد.
+        if (streams.isEmpty() && channelName.isNotBlank()) {
+            val normalized = channelName.trim().lowercase().replace(Regex("\\s+"), " ")
+            val refreshed = provider.listChannels()
+            val match = refreshed.firstOrNull {
+                it.name.trim().lowercase().replace(Regex("\\s+"), " ") == normalized
+            }
+            if (match != null) streams = provider.resolve(match.ref)
+        }
+        if (streams.isEmpty()) throw IllegalStateException("لم يتمكن Yacine من استخراج رابط صالح لهذه القناة")
+
+        return streams.map { stream ->
+            mapOf(
+                "url" to stream.url,
+                "headers" to stream.headers,
+                "format" to stream.format.name,
+                "quality" to stream.quality,
+                "expiresUtc" to stream.expiresUtc
+            )
+        }
     }
 
     /** يفتح الرابط في مشغّل خارجي (يظهر للمستخدم اختيار التطبيق). */
