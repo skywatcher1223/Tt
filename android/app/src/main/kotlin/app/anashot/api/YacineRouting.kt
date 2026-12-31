@@ -6,6 +6,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.net.IDN
+import java.net.URI
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 import javax.crypto.Mac
@@ -201,7 +202,7 @@ internal class YacineRouting(
             val elem = array.opt(idx) ?: continue
             val entry = when (elem) {
                 is JSONObject -> {
-                    val raw = elem.text("host") ?: elem.text("url")
+                    val raw = elem.text("host") ?: elem.text("url") ?: continue
                     val host = validHost(raw) ?: continue
                     val rawScheme = elem.text("scheme")?.lowercase(Locale.ROOT)?.takeIf { it in SCHEMES }
                         ?: parsedHttpScheme(raw)
