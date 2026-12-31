@@ -14,8 +14,6 @@ import android.provider.Settings
 import android.view.WindowManager
 import androidx.core.content.FileProvider
 import com.ryanheise.audioservice.AudioServiceActivity
-import adapters.Yacine
-import app.anashot.api.Stream
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
@@ -23,7 +21,6 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import java.security.KeyStore
 import java.security.MessageDigest
-import java.util.concurrent.Executors
 
 /**
  * الحماية من أدوات التجسس:
@@ -36,9 +33,6 @@ class MainActivity : AudioServiceActivity() { // مطلوب للتشغيل في 
     private var pipChannel: MethodChannel? = null
     private var pipReady = false // يضبطه Dart: true فقط أثناء مشغّل القنوات
     private var pipSuppressed = false // أثناء فتح مشغّل خارجي لا ندخل PiP
-    private val yacineLock = Any()
-    @Volatile private var yacineProvider: Yacine? = null
-    private val yacineExecutor = Executors.newSingleThreadExecutor()
 
     // تطبيقات التقاط الشبكة/الاعتراض المعروفة (يجب أن تكون مذكورة أيضاً في <queries> داخل AndroidManifest.xml)
     private val captureApps = arrayOf(
@@ -75,24 +69,6 @@ class MainActivity : AudioServiceActivity() { // مطلوب للتشغيل في 
         pipChannel = ch
         ch.setMethodCallHandler { call, result ->
             when (call.method) {
-                "resolveYacine" -> {
-                    val id = call.argument<String>("id")?.trim().orEmpty()
-                    if (!id.matches(Regex("[A-Za-z0-9_-]{1,180}"))) {
-                        result.error("YACINE_BAD_ID", "معرّف قناة Yacine غير صالح", null)
-                    } else {
-                        val name = call.argument<String>("name")?.trim().orEmpty()
-                        yacineExecutor.execute {
-                            try {
-                                val streams = resolveYacineStreams(id, name)
-                                runOnUiThread { result.success(streams) }
-                            } catch (e: Throwable) {
-                                runOnUiThread {
-                                    result.error("YACINE_RESOLVE_FAILED", e.message ?: "تعذّر تشغيل قناة Yacine", null)
-                                }
-                            }
-                        }
-                    }
-                }
                 "setPipReady" -> {
                     pipReady = call.argument<Boolean>("ready") ?: false
                     result.success(true)
@@ -126,47 +102,6 @@ class MainActivity : AudioServiceActivity() { // مطلوب للتشغيل في 
                 }
                 else -> result.notImplemented()
             }
-        }
-    }
-
-
-    override fun onDestroy() {
-        yacineExecutor.shutdownNow()
-        super.onDestroy()
-    }
-
-    /** مزوّد Yacine الأصلي من AnaShot؛ كل طلبات الشبكة تعمل على yacineExecutor. */
-    private fun getYacineProvider(): Yacine = synchronized(yacineLock) {
-        yacineProvider ?: Yacine().also { provider ->
-            provider.initStorage(File(noBackupFilesDir, "yacine-state").apply { mkdirs() })
-            provider.selfTest()
-            yacineProvider = provider
-        }
-    }
-
-    private fun resolveYacineStreams(id: String, channelName: String): List<Map<String, Any?>> {
-        val provider = getYacineProvider()
-        var streams: List<Stream> = provider.resolve("channel:$id")
-
-        // إذا أصبح معرّف الكتالوج قديماً، حدّث القائمة محلياً وحاول مطابقة الاسم من جديد.
-        if (streams.isEmpty() && channelName.isNotBlank()) {
-            val normalized = channelName.trim().lowercase().replace(Regex("\\s+"), " ")
-            val refreshed = provider.listChannels()
-            val match = refreshed.firstOrNull {
-                it.name.trim().lowercase().replace(Regex("\\s+"), " ") == normalized
-            }
-            if (match != null) streams = provider.resolve(match.ref)
-        }
-        if (streams.isEmpty()) throw IllegalStateException("لم يتمكن Yacine من استخراج رابط صالح لهذه القناة")
-
-        return streams.map { stream ->
-            mapOf(
-                "url" to stream.url,
-                "headers" to stream.headers,
-                "format" to stream.format.name,
-                "quality" to stream.quality,
-                "expiresUtc" to stream.expiresUtc
-            )
         }
     }
 
