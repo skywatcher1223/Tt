@@ -7,6 +7,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.net.IDN
+import java.net.URI
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 import javax.crypto.Mac
@@ -172,10 +173,21 @@ internal class YacineRouting(
         val refreshSeconds: Int = 30
     )
 
+    // Parse only HTTP(S) URLs without relying on OkHttp's Kotlin extension API.
+    // This keeps routing compatible with projects that resolve a different OkHttp
+    // version through another Android dependency.
+    private fun parsedHttpHost(raw: String): String? = runCatching {
+        URI(raw.trim()).takeIf { it.scheme.equals("http", true) || it.scheme.equals("https", true) }?.host
+    }.getOrNull()
+
+    private fun parsedHttpScheme(raw: String): String? = runCatching {
+        URI(raw.trim()).scheme?.lowercase(Locale.ROOT)?.takeIf { it in SCHEMES }
+    }.getOrNull()
+
     private fun validHost(raw: String?): String? {
         val trimmed = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         val hostPart = if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
-            trimmed.toHttpUrlOrNull()?.host ?: return null
+            parsedHttpHost(trimmed) ?: return null
         } else {
             trimmed.substringBefore('/').substringBefore(':')
         }
@@ -196,14 +208,14 @@ internal class YacineRouting(
                     val raw = elem.text("host") ?: elem.text("url")
                     val host = validHost(raw) ?: continue
                     val rawScheme = elem.text("scheme")?.lowercase(Locale.ROOT)?.takeIf { it in SCHEMES }
-                        ?: raw?.toHttpUrlOrNull()?.scheme?.takeIf { it in SCHEMES }
+                        ?: raw?.let(::parsedHttpScheme)
                         ?: defaultScheme
                     HostEntry(host, rawScheme)
                 }
                 else -> {
                     val raw = elem.toString().trim()
                     val host = validHost(raw) ?: continue
-                    val rawScheme = raw.toHttpUrlOrNull()?.scheme?.takeIf { it in SCHEMES } ?: defaultScheme
+                    val rawScheme = parsedHttpScheme(raw) ?: defaultScheme
                     HostEntry(host, rawScheme)
                 }
             }
