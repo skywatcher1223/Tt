@@ -8,6 +8,7 @@ import 'dart:math';
 import 'package:android_id/android_id.dart';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:package_info_plus/package_info_plus.dart';
@@ -75,6 +76,7 @@ class HaService {
     defaultValue: 'https://ha-tv-server.onrender.com',
   );
   static const deviceType = 'phone';
+  static const MethodChannel _nativeYacineChannel = MethodChannel('com.hatv/security');
 
   static const _storage = FlutterSecureStorage();
   static const _timeout = Duration(seconds: 40); // الخطة المجانية: السيرفر قد يحتاج ~30 ثانية ليستيقظ
@@ -579,7 +581,7 @@ class HaService {
       '${c['source_type'] ?? ''}'.trim().toLowerCase() == 'genral';
 
   /// Yacine يخزّن معرّف القناة بصيغة yacine:// ولا يملك رابط بث ثابتاً.
-  /// يجب حلّ الرابط من Backend عند كل تشغيل أو عند فشل البث.
+  /// يحلّ الهاتف الرابط مباشرة بمحرك Yacine الأصلي، بينما تبقى إدارة القناة في Backend.
   static bool isYacine(Map<String, dynamic> c) =>
       '${c['source_type'] ?? ''}'.trim().toLowerCase() == 'yacine' ||
       '${c['primary_url'] ?? ''}'.trim().toLowerCase().startsWith('yacine://');
@@ -587,8 +589,75 @@ class HaService {
   static bool isProviderLive(Map<String, dynamic> c) =>
       isDramaLive(c) || isVavoo(c) || isGenral(c) || isYacine(c);
 
-  /// يطلب رابط بث حي متجدداً من Backend حسب source_type المخزن للقناة.
-  /// المسار موحّد في السيرفر: GET /stream/resolve/:id.
+  /// يختار جهة حلّ البث حسب المصدر: Yacine مباشرة من الهاتف، وبقية المصادر من Backend.
+  /// تبقى قائمة القنوات والتصنيفات وحالة التفعيل دائماً تحت تحكم Backend.
+  static Future<Map<String, dynamic>> resolveProviderLiveSource(Map<String, dynamic> channel) {
+    if (isYacine(channel)) return resolveYacineSource(channel);
+    return resolveLiveSource(channel['id']);
+  }
+
+  /// يستخرج رابط Yacine من الهاتف باستخدام محرك JVM الأصلي المرفق بالتطبيق.
+  /// مصدر القناة ومعرّفها وحالتها ما زالت تأتي من سجل القناة الذي يديره Backend.
+  static Future<Map<String, dynamic>> resolveYacineSource(Map<String, dynamic> channel) async {
+    final stored = '${channel['primary_url'] ?? channel['active_url'] ?? ''}'.trim();
+    var sourceId = stored;
+    if (sourceId.toLowerCase().startsWith('yacine://')) {
+      sourceId = sourceId.substring('yacine://'.length);
+    }
+    if (sourceId.isEmpty || sourceId == 'null') {
+      sourceId = '${channel['source_id'] ?? channel['yacine_id'] ?? ''}'.trim();
+    }
+    if (sourceId.isEmpty || sourceId == 'null') {
+      throw const HaException('معرّف قناة Yacine غير موجود في بيانات Backend');
+    }
+
+    // على Android يعمل المحرك الأصلي محلياً لتجاوز قيود اتصال Render بخوادم Playback.
+    if (!Platform.isAndroid) return resolveLiveSource(channel['id']);
+    try {
+      final raw = await _nativeYacineChannel.invokeMethod<String>(
+        'resolveYacine',
+        <String, dynamic>{'id': sourceId},
+      );
+      if (raw == null || raw.isEmpty) throw const HaException('محرك Yacine لم يرجع نتيجة');
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) throw const HaException('استجابة محرك Yacine غير صالحة');
+      final data = Map<String, dynamic>.from(decoded);
+      final url = '${data['url'] ?? ''}'.trim();
+      if (!url.startsWith('http://') && !url.startsWith('https://')) {
+        throw const HaException('محرك Yacine لم يرجع رابط بث صالحاً');
+      }
+      final headers = <String, String>{};
+      if (data['headers'] is Map) {
+        (data['headers'] as Map).forEach((key, value) {
+          if (key != null && value != null && '$key'.trim().isNotEmpty && '$value'.trim().isNotEmpty) {
+            headers['$key'] = '$value';
+          }
+        });
+      }
+      final alternatives = <String>[];
+      if (data['alternatives'] is List) {
+        for (final item in data['alternatives'] as List) {
+          final candidate = '${item ?? ''}'.trim();
+          if ((candidate.startsWith('http://') || candidate.startsWith('https://')) &&
+              candidate != url && !alternatives.contains(candidate)) alternatives.add(candidate);
+        }
+      }
+      return <String, dynamic>{
+        'url': url,
+        'alternatives': alternatives,
+        'headers': headers,
+        'data': data,
+        'source_type': 'yacine',
+        'resolved_on_device': true,
+      };
+    } on PlatformException catch (e) {
+      throw HaException('Yacine: ${e.message ?? e.code}');
+    } on MissingPluginException {
+      throw const HaException('محرك Yacine الأصلي غير موجود في هذه النسخة من التطبيق');
+    }
+  }
+
+  /// يطلب رابط بث حي متجدداً من Backend للمصادر التي ما زالت تُحلّ على السيرفر.
   static Future<Map<String, dynamic>> resolveLiveSource(dynamic channelId) async {
     final id = '${channelId ?? ''}'.trim();
     if (id.isEmpty || id == 'null') {
