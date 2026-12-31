@@ -578,8 +578,14 @@ class HaService {
   static bool isGenral(Map<String, dynamic> c) =>
       '${c['source_type'] ?? ''}'.trim().toLowerCase() == 'genral';
 
+  /// Yacine يخزّن معرّف القناة بصيغة yacine:// ولا يملك رابط بث ثابتاً.
+  /// يجب حلّ الرابط من Backend عند كل تشغيل أو عند فشل البث.
+  static bool isYacine(Map<String, dynamic> c) =>
+      '${c['source_type'] ?? ''}'.trim().toLowerCase() == 'yacine' ||
+      '${c['primary_url'] ?? ''}'.trim().toLowerCase().startsWith('yacine://');
+
   static bool isProviderLive(Map<String, dynamic> c) =>
-      isDramaLive(c) || isVavoo(c) || isGenral(c);
+      isDramaLive(c) || isVavoo(c) || isGenral(c) || isYacine(c);
 
   /// يطلب رابط بث حي متجدداً من Backend حسب source_type المخزن للقناة.
   /// المسار موحّد في السيرفر: GET /stream/resolve/:id.

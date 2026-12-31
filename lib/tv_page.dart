@@ -93,13 +93,13 @@ class _TvPageState extends State<TvPage> {
     await old?.dispose();
 
     List<String> urls = only != null ? <String>[only] : HaService.urlsOf(ch);
-    Map<String, String> dramaHeaders = <String, String>{};
+    Map<String, String> providerHeaders = <String, String>{};
     if (only == null && HaService.isProviderLive(ch)) {
       try {
         final resolved = await HaService.resolveLiveSource(ch['id']);
         if (!mounted || my != _token) return;
         urls = <String>[resolved['url'] as String, ...List<String>.from(resolved['alternatives'] as List? ?? const <String>[])];
-        dramaHeaders = Map<String, String>.from(resolved['headers'] as Map);
+        providerHeaders = Map<String, String>.from(resolved['headers'] as Map);
       } on SessionExpired {
         return;
       } catch (_) {
@@ -119,7 +119,7 @@ class _TvPageState extends State<TvPage> {
       VideoPlayerController? c;
       try {
         final parsed = parseStreamSource(urls[index], ch);
-        final headers = <String, String>{...parsed.headers, ...dramaHeaders};
+        final headers = <String, String>{...parsed.headers, ...providerHeaders};
         c = await initStream(Uri.parse(parsed.url), const Duration(seconds: 15), headers: headers);
         if (!mounted || my != _token) {
           await c.dispose();
