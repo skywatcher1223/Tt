@@ -6,6 +6,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.net.IDN
+import java.net.URI
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 import javax.crypto.Mac
