@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'l10n.dart';
@@ -96,7 +97,7 @@ class _HaTvSplashState extends State<HaTvSplash> with SingleTickerProviderStateM
         return Stack(
           children: [
             Positioned.fill(child: CustomPaint(painter: _BackdropPainter(_t))),
-            Positioned.fill(child: CustomPaint(painter: _PostersPainter(_t))),
+            Positioned.fill(child: _AnimatedMoviePosters(t: _t)),
             Positioned.fill(child: CustomPaint(painter: _WavePainter(_t))),
             Positioned.fill(child: CustomPaint(painter: _LogoPainter(_t))),
             Positioned.fill(child: CustomPaint(painter: _SpinnerPainter(_t))),
@@ -307,165 +308,158 @@ class _BackdropPainter extends CustomPainter {
   bool shouldRepaint(_BackdropPainter old) => false;
 }
 
-/* ============================ شريط البوسترات المنحني ============================ */
-class _PostersPainter extends CustomPainter {
-  _PostersPainter(this.t) : super(repaint: t);
+/* ============================ صور الأفلام السينمائية المتحركة ============================ */
+class _AnimatedMoviePosters extends StatelessWidget {
+  const _AnimatedMoviePosters({required this.t});
   final ValueNotifier<double> t;
 
-  static const _palette = [
-    [Color(0xFF4B2A9E), Color(0xFF120A33)],
-    [Color(0xFF3A2F9E), Color(0xFF0E0A33)],
-    [Color(0xFF5A2A8E), Color(0xFF140A30)],
-    [Color(0xFF2F3F9E), Color(0xFF0A1033)],
-    [Color(0xFF7A2A8E), Color(0xFF1A0A33)],
+  // صور ترويجية ثابتة لأفلام سينمائية حديثة. لا تعتمد على كتالوج التطبيق أو TMDB.
+  static const _posters = <String>[
+    'https://resizing.flixster.com/27pswdU1at5-EVqt4OqMCo4usAw%3D/ems.cHJkLWVtcy1hc3NldHMvbW92aWVzLzcxY2VkMjVjLTBjOTQtNDRmYi05Mzg2LWI5YWE0ZDViZDFiMC5qcGc%3D',
+    'https://hebdenbridgepicturehouse.co.uk/images/4010.jpg',
+    'https://res.cloudinary.com/jerrick/image/upload/d_642250b563292b35f27461a7.png%2Cf_jpg%2Cfl_progressive%2Cq_auto%2Cw_1024/690704bf62574b001eda41a6.jpg',
+    'https://lumiere-a.akamaihd.net/v1/images/screenshot_2025-09-02_at_14_898ebc1e.png?region=0%2C0%2C984%2C1460',
+    'https://www.impawards.com/2025/posters/jurassic_world_rebirth_ver8_xxlg.jpg',
+  ];
+
+  static const _names = <String>[
+    'SUPERMAN', 'F1 THE MOVIE', 'SINNERS', 'AVATAR: FIRE AND ASH', 'JURASSIC WORLD',
   ];
 
   @override
-  void paint(Canvas canvas, Size size) {
-    final s = t.value, w = size.width, h = size.height;
-    final r = h * .55;
-    final cx = w / 2, cy = h * .16 + r;
-    final cw = w * .30, ch = w * .43;
-    final dth = cw * 1.08 / r;
-    final drift = s * .10; // بطاقة كل 10 ثوانٍ
-    final base = drift.floor();
-    final frac = drift - base;
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: t,
+      builder: (context, _) {
+        final s = t.value;
+        return LayoutBuilder(builder: (context, constraints) {
+          final w = constraints.maxWidth;
+          final h = constraints.maxHeight;
+          final cardW = w * .285;
+          final cardH = math.min(cardW * 1.48, h * .285).toDouble();
+          final centerX = (w - cardW) / 2;
+          final top = h * .025;
+          final spread = cardW * .79;
+          return Stack(
+            clipBehavior: Clip.hardEdge,
+            children: List.generate(_posters.length, (i) {
+              final offset = i - 2;
+              final reveal = _iv(s, .08 + offset.abs() * .09, .85 + offset.abs() * .10);
+              final drift = math.sin(s * .72 + i * .88);
+              final bob = math.sin(s * 1.05 + i * 1.17) * 5;
+              final x = centerX + offset * spread + drift * 3;
+              final y = top + offset.abs() * h * .018 + bob + (1 - reveal) * 32;
+              final angle = offset * .105 + math.sin(s * .45 + i) * .012;
+              final scale = (1 - offset.abs() * .055) * (.985 + .015 * math.sin(s * 1.3 + i));
+              final radius = BorderRadius.circular(w * .035);
 
-    final bounds = Rect.fromLTWH(0, 0, w, h * .36);
-    canvas.saveLayer(bounds, Paint());
-    for (var i = -4; i <= 5; i++) {
-      final th = (i - frac) * dth;
-      final idx = ((i + base) % 5 + 5) % 5;
-      final k = _iv(s, .10 + i.abs() * .07, .90 + i.abs() * .07);
-      final edge = (1 - ((th.abs() - .36) / .30).clamp(0.0, 1.0));
-      final alpha = (k * edge).clamp(0.0, 1.0);
-      if (alpha <= 0) continue;
-
-      canvas.save();
-      canvas.translate(cx + r * math.sin(th), cy - r * math.cos(th) - (1 - k) * 46);
-      canvas.rotate(th);
-      final rect = Rect.fromCenter(center: Offset.zero, width: cw, height: ch);
-      final rrect = RRect.fromRectAndRadius(rect, const Radius.circular(14));
-      canvas.clipRRect(rrect);
-      final pal = _palette[idx];
-      canvas.drawRect(
-        rect,
-        Paint()
-          ..shader = LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [pal[0].withValues(alpha: .78 * alpha), pal[1].withValues(alpha: .90 * alpha)],
-          ).createShader(rect),
-      );
-      _figure(canvas, rect, idx, alpha);
-      canvas.restore();
-
-      // إطار خفيف
-      canvas.save();
-      canvas.translate(cx + r * math.sin(th), cy - r * math.cos(th) - (1 - k) * 46);
-      canvas.rotate(th);
-      canvas.drawRRect(
-        rrect,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1
-          ..color = Colors.white.withValues(alpha: .10 * alpha),
-      );
-      canvas.restore();
-    }
-
-    // قناع: يتلاشى الشريط تدريجياً نحو الأسفل
-    canvas.drawRect(
-      bounds,
-      Paint()
-        ..blendMode = BlendMode.dstIn
-        ..shader = const LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Colors.white, Colors.white, Color(0x00FFFFFF)],
-          stops: [0, .55, 1],
-        ).createShader(bounds),
+              return Positioned(
+                left: x,
+                top: y,
+                width: cardW,
+                height: cardH,
+                child: IgnorePointer(
+                  child: Opacity(
+                    opacity: reveal.clamp(0.0, 1.0).toDouble(),
+                    child: Transform.rotate(
+                      angle: angle,
+                      child: Transform.scale(
+                        scale: scale,
+                        child: Container(
+                          decoration: BoxDecoration(
+                            borderRadius: radius,
+                            boxShadow: [
+                              BoxShadow(
+                                color: _kViolet.withValues(alpha: .30),
+                                blurRadius: 22,
+                                spreadRadius: 1,
+                              ),
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: .48),
+                                blurRadius: 16,
+                                offset: const Offset(0, 9),
+                              ),
+                            ],
+                            border: Border.all(color: Colors.white.withValues(alpha: .28), width: 1),
+                          ),
+                          child: ClipRRect(
+                            borderRadius: radius,
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                CachedNetworkImage(
+                                  imageUrl: _posters[i],
+                                  fit: BoxFit.cover,
+                                  fadeInDuration: const Duration(milliseconds: 450),
+                                  placeholder: (_, __) => _posterFallback(i),
+                                  errorWidget: (_, __, ___) => _posterFallback(i),
+                                ),
+                                DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    gradient: LinearGradient(
+                                      begin: Alignment.topCenter,
+                                      end: Alignment.bottomCenter,
+                                      colors: [
+                                        Colors.black.withValues(alpha: .03),
+                                        Colors.black.withValues(alpha: .02),
+                                        const Color(0xFF080313).withValues(alpha: .78),
+                                      ],
+                                      stops: const [0, .48, 1],
+                                    ),
+                                  ),
+                                ),
+                                Positioned(
+                                  left: 5,
+                                  right: 5,
+                                  bottom: 7,
+                                  child: Text(
+                                    _names[i],
+                                    maxLines: 2,
+                                    textAlign: TextAlign.center,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: (w * .021).clamp(7.0, 10.0).toDouble(),
+                                      fontWeight: FontWeight.w900,
+                                      letterSpacing: .7,
+                                      shadows: const [Shadow(color: Colors.black, blurRadius: 8)],
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            }),
+          );
+        });
+      },
     );
-    canvas.restore();
   }
 
-  /// شخصيات أصلية عامة (ظلال) — لا تمثّل أي عمل أو شخص معروف.
-  void _figure(Canvas c, Rect r, int type, double a) {
-    final w = r.width, h = r.height;
-    final body = Paint()..color = const Color(0xFF0C0626).withValues(alpha: .85 * a);
-    final rim = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.4
-      ..color = const Color(0xFF9D78FF).withValues(alpha: .45 * a);
-
-    final shoulders = Path()
-      ..moveTo(-w * .5, h * .5)
-      ..quadraticBezierTo(-w * .46, h * .12, 0, h * .10)
-      ..quadraticBezierTo(w * .46, h * .12, w * .5, h * .5)
-      ..close();
-
-    switch (type) {
-      case 0: // درع وخوذة
-        c.drawPath(shoulders, body);
-        c.drawPath(shoulders, rim);
-        final head = Rect.fromCenter(center: Offset(0, -h * .08), width: w * .42, height: h * .30);
-        c.drawRRect(RRect.fromRectAndRadius(head, Radius.circular(w * .14)), body);
-        c.drawRRect(RRect.fromRectAndRadius(head, Radius.circular(w * .14)), rim);
-        for (final sx in [-1.0, 1.0]) {
-          c.drawCircle(Offset(sx * w * .07, -h * .08), 3.2,
-              Paint()..color = const Color(0xFFFF3B5C).withValues(alpha: a));
-        }
-        break;
-      case 1: // قبعة عريضة
-        c.drawPath(shoulders, body);
-        c.drawPath(shoulders, rim);
-        c.drawOval(Rect.fromCenter(center: Offset(0, -h * .06), width: w * .36, height: h * .28), body);
-        final brim = Rect.fromCenter(center: Offset(0, -h * .17), width: w * .70, height: h * .07);
-        c.drawOval(brim, Paint()..color = const Color(0xFF5A3D8A).withValues(alpha: .9 * a));
-        c.drawArc(Rect.fromCenter(center: Offset(0, -h * .19), width: w * .38, height: h * .22),
-            math.pi, math.pi, true, Paint()..color = const Color(0xFF6B4AA0).withValues(alpha: .9 * a));
-        break;
-      case 2: // رداء بغطاء رأس
-        final hood = Path()
-          ..moveTo(-w * .34, h * .16)
-          ..quadraticBezierTo(-w * .26, -h * .36, 0, -h * .36)
-          ..quadraticBezierTo(w * .26, -h * .36, w * .34, h * .16)
-          ..close();
-        c.drawPath(hood, body);
-        c.drawPath(hood, rim);
-        c.drawOval(Rect.fromCenter(center: Offset(0, -h * .06), width: w * .26, height: h * .24),
-            Paint()..color = const Color(0xFF030110).withValues(alpha: a));
-        break;
-      case 3: // بدلة وربطة عنق
-        c.drawPath(shoulders, body);
-        c.drawPath(shoulders, rim);
-        c.drawOval(Rect.fromCenter(center: Offset(0, -h * .07), width: w * .34, height: h * .30), body);
-        final shirt = Path()
-          ..moveTo(-w * .09, h * .105)
-          ..lineTo(w * .09, h * .105)
-          ..lineTo(0, h * .34)
-          ..close();
-        c.drawPath(shirt, Paint()..color = const Color(0xFFD9D4F2).withValues(alpha: .75 * a));
-        final tie = Path()
-          ..moveTo(-w * .025, h * .13)
-          ..lineTo(w * .025, h * .13)
-          ..lineTo(w * .04, h * .30)
-          ..lineTo(0, h * .34)
-          ..lineTo(-w * .04, h * .30)
-          ..close();
-        c.drawPath(tie, Paint()..color = const Color(0xFF3A1F7A).withValues(alpha: a));
-        break;
-      default: // قميص رياضي
-        c.drawPath(shoulders, Paint()..color = const Color(0xFF8A2F8F).withValues(alpha: .85 * a));
-        c.drawPath(shoulders, rim);
-        c.drawOval(Rect.fromCenter(center: Offset(0, -h * .07), width: w * .34, height: h * .30), body);
-        c.drawRect(Rect.fromLTWH(-w * .06, h * .16, w * .12, h * .3),
-            Paint()..color = Colors.white.withValues(alpha: .22 * a));
-    }
+  Widget _posterFallback(int index) {
+    const colors = [
+      Color(0xFF174A8A), Color(0xFF8B3B24), Color(0xFF7A241D),
+      Color(0xFF6A3B83), Color(0xFF234A37),
+    ];
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [colors[index], const Color(0xFF090414)],
+        ),
+      ),
+      child: const Center(
+        child: Icon(Icons.movie_creation_outlined, color: Colors.white54, size: 28),
+      ),
+    );
   }
-
-  @override
-  bool shouldRepaint(_PostersPainter old) => false;
 }
 
 /* ============================ الموجة السفلية ============================ */
