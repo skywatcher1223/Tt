@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- مجلد تنزيل التحديث الداخلي (cache/updates) — الوحيد المسموح مشاركته مع مثبّت الحزم -->
+<paths>
+    <cache-path name="updates" path="updates/" />
+</paths>
