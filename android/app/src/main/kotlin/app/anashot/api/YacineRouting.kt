@@ -12,6 +12,13 @@ import java.util.concurrent.TimeUnit
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
+// File-level HTTP(S) URI parser used by YacineRouting.
+private fun parseHttpUriCompat(raw: String): URI? = runCatching {
+    URI(raw.trim()).takeIf {
+        (it.scheme.equals("http", true) || it.scheme.equals("https", true)) && !it.host.isNullOrBlank()
+    }
+}.getOrNull()
+
 /**
  * Routing published by the private HMAC-signed AnaShot router (primary) with automatic
  * fallback to ostoraapptv.com. Supports both string and {host, scheme} backup entries.
@@ -92,7 +99,7 @@ internal class YacineRouting(
         }
 
         return merged.flatMap { base ->
-            val parsed = parseHttpUri(base) ?: return@flatMap emptyList()
+            val parsed = parseHttpUriCompat(base) ?: return@flatMap emptyList()
             val entryPreferred = parsed.scheme.lowercase(Locale.ROOT)
             val schemes = if (playback) listOf(preferredScheme, fallbackScheme) else listOf(entryPreferred, if (entryPreferred == "http") "https" else "http")
             schemes.distinct().mapNotNull { scheme ->
@@ -128,7 +135,7 @@ internal class YacineRouting(
     }
 
     private fun fetchConfig(url: String, secret: String?, nowMs: Long): Config? {
-        val parsedUrl = parseHttpUri(url) ?: return null
+        val parsedUrl = parseHttpUriCompat(url) ?: return null
         return try {
             val builder = Request.Builder()
                 .url(url.trim())
@@ -171,20 +178,13 @@ internal class YacineRouting(
         val refreshSeconds: Int = 30
     )
 
-    // Parse HTTP(S) URLs without relying on OkHttp's Kotlin extension API.
-    private fun parseHttpUri(raw: String): URI? = runCatching {
-        URI(raw.trim()).takeIf {
-            (it.scheme.equals("http", true) || it.scheme.equals("https", true)) && !it.host.isNullOrBlank()
-        }
-    }.getOrNull()
-
     private fun parsedHttpScheme(raw: String?): String? =
         raw?.let(::parseHttpUri)?.scheme?.lowercase(Locale.ROOT)?.takeIf { it in SCHEMES }
 
     private fun validHost(raw: String?): String? {
         val trimmed = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         val hostPart = if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
-            parseHttpUri(trimmed)?.host ?: return null
+            parseHttpUriCompat(trimmed)?.host ?: return null
         } else {
             trimmed.substringBefore('/').substringBefore(':')
         }
