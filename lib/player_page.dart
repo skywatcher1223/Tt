@@ -170,7 +170,7 @@ class _PlayerPageState extends State<PlayerPage> {
       if (!mounted || gen != _gen) return;
     }
     // مصادر البث الحي (DramaLive وVavoo وGENRAL وYacine) لا تخزّن رابطاً ثابتاً؛ نطلب رابطاً جديداً
-    // من Backend في كل فتح للمشغّل.
+    // من Backend في كل فتح للمشغّل، مع إبقاء الاستخراج والتحكم في الخادم.
     List<String>? resolvedUrls;
     Map<String, String> resolvedHeaders = <String, String>{};
     if (HaService.isProviderLive(_ch)) {
@@ -322,7 +322,7 @@ class _PlayerPageState extends State<PlayerPage> {
     }
   }
 
-  /// يجلب رابط المصدر (بما فيه Yacine) جديداً بعد انقطاع البث أثناء التشغيل.
+  /// يجلب رابط المصدر من Backend (بما فيه Yacine) بعد انقطاع البث أثناء التشغيل.
   Future<void> _reloadProviderAfterError(int gen) async {
     try {
       final resolved = await HaService.resolveProviderLiveSource(_ch);
