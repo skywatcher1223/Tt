@@ -582,12 +582,16 @@ class HaService {
 
   /// Yacine يخزّن معرّف القناة بصيغة yacine:// ولا يملك رابط بث ثابتاً.
   /// يتم استخراج رابط البث محلياً على Android عند التشغيل أو عند فشل البث.
+  static bool isOscar(Map<String, dynamic> c) =>
+      '${c['source_type'] ?? ''}'.trim().toLowerCase() == 'oscar' ||
+      '${c['primary_url'] ?? ''}'.trim().toLowerCase().startsWith('oscar://');
+
   static bool isYacine(Map<String, dynamic> c) =>
       '${c['source_type'] ?? ''}'.trim().toLowerCase() == 'yacine' ||
       '${c['primary_url'] ?? ''}'.trim().toLowerCase().startsWith('yacine://');
 
   static bool isProviderLive(Map<String, dynamic> c) =>
-      isDramaLive(c) || isVavoo(c) || isGenral(c) || isYacine(c);
+      isDramaLive(c) || isVavoo(c) || isGenral(c) || isYacine(c) || isOscar(c);
 
   /// يستخرج رابط Yacine محلياً على جهاز Android؛ لا يمرّ طلب التشغيل عبر Render.
   static Future<Map<String, dynamic>> resolveYacineLocal(Map<String, dynamic> channel) async {
