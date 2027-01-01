@@ -59,6 +59,8 @@ class _PlayerPageState extends State<PlayerPage> {
   List<String> _urls = <String>[];
   Map<String, String> _streamHeaders = <String, String>{};
   bool _providerRefreshTried = false;
+  List<Map<String, dynamic>> _linkedFallbackSources = <Map<String, dynamic>>[];
+  int _linkedFallbackIndex = 0;
   int _u = 0;
   int _gen = 0; // رقم المحاولة: يتجاهل نتائج المحاولات القديمة
   bool _loading = true;
@@ -173,6 +175,10 @@ class _PlayerPageState extends State<PlayerPage> {
     // من Backend في كل فتح للمشغّل.
     List<String>? resolvedUrls;
     Map<String, String> resolvedHeaders = <String, String>{};
+    _linkedFallbackSources = (_ch['fallback_sources'] is List ? (_ch['fallback_sources'] as List) : const <dynamic>[])
+        .whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList()
+      ..sort((a,b) => ((a['priority'] as num?)?.toInt() ?? 0).compareTo((b['priority'] as num?)?.toInt() ?? 0));
+    _linkedFallbackIndex = 0;
     if (HaService.isProviderLive(_ch)) {
       try {
         final resolved = await HaService.resolveProviderLiveSource(_ch);
@@ -183,12 +189,19 @@ class _PlayerPageState extends State<PlayerPage> {
         return;
       } catch (e) {
         if (!mounted || gen != _gen) return;
-        setState(() {
-          _loading = false;
-          _failed = true;
-          _status = '$e';
-        });
-        return;
+        final switched = await _resolveNextLinkedSource();
+        if (!mounted || gen != _gen) return;
+        if (switched) {
+          resolvedUrls = _urls;
+          resolvedHeaders = _streamHeaders;
+        } else {
+          setState(() {
+            _loading = false;
+            _failed = true;
+            _status = '$e';
+          });
+          return;
+        }
       }
     }
     _ending = false;
@@ -237,6 +250,29 @@ class _PlayerPageState extends State<PlayerPage> {
     });
     await old?.dispose();
     await _tryPlay(gen);
+  }
+
+  /// ينتقل إلى المصدر التالي المرتبط صراحة بالقناة، بعد استنفاد روابط المصدر الحالي.
+  Future<bool> _resolveNextLinkedSource() async {
+    while (_linkedFallbackIndex < _linkedFallbackSources.length) {
+      final source = _linkedFallbackSources[_linkedFallbackIndex++];
+      try {
+        final resolved = await HaService.resolveProviderLiveSource(source);
+        final url = '${resolved['url'] ?? ''}'.trim();
+        if (!url.startsWith('http://') && !url.startsWith('https://')) continue;
+        _urls = <String>[url, ...List<String>.from(resolved['alternatives'] as List? ?? const <String>[])];
+        _streamHeaders = Map<String, String>.from(resolved['headers'] as Map? ?? const <String, String>{});
+        _u = 0;
+        _providerRefreshTried = true;
+        if (mounted) setState(() => _status = 'المصدر الحالي تعذّر، جارٍ تجربة ${source['source_type'] ?? 'المصدر الاحتياطي'}…');
+        return true;
+      } on SessionExpired {
+        rethrow;
+      } catch (_) {
+        // استنفد هذا المصدر؛ تابع إلى المصدر التالي حسب ترتيب لوحة الإدارة.
+      }
+    }
+    return false;
   }
 
   Future<void> _tryPlay(int gen) async {
@@ -313,6 +349,13 @@ class _PlayerPageState extends State<PlayerPage> {
         // نعرض حالة الفشل المعتادة بالأسفل.
       }
     }
+    if (mounted && gen == _gen && _linkedFallbackIndex < _linkedFallbackSources.length) {
+      try {
+        final switched = await _resolveNextLinkedSource();
+        if (!mounted || gen != _gen) return;
+        if (switched) { await _tryPlay(gen); return; }
+      } on SessionExpired { return; } catch (_) {}
+    }
     if (mounted && gen == _gen) {
       setState(() {
         _loading = false;
@@ -371,7 +414,7 @@ class _PlayerPageState extends State<PlayerPage> {
   }
 
   /// الرابط التالي، ثم تجديد رابط المزوّد (بما فيه Yacine) إن لم يُجرَّب، وإلا حالة الفشل.
-  bool get _canFailover => _u + 1 < _urls.length || (HaService.isProviderLive(_ch) && !_providerRefreshTried);
+  bool get _canFailover => _u + 1 < _urls.length || (HaService.isProviderLive(_ch) && !_providerRefreshTried) || _linkedFallbackIndex < _linkedFallbackSources.length;
 
   void _failover(VideoPlayerController c, {bool savePos = false}) {
     if (savePos && HaService.isVod(_ch)) _savePos();
@@ -391,15 +434,15 @@ class _PlayerPageState extends State<PlayerPage> {
       });
       c.dispose();
       _tryPlay(gen);
-    } else if (HaService.isProviderLive(_ch) && !_providerRefreshTried) {
-      _providerRefreshTried = true;
+    } else if ((HaService.isProviderLive(_ch) && !_providerRefreshTried) || _linkedFallbackIndex < _linkedFallbackSources.length) {
       setState(() {
         _loading = true;
         _failed = false;
-        _status = 'انقطع البث، جارٍ تحديث رابط البث…';
+        _status = 'انقطع البث، جارٍ تجربة المصدر الاحتياطي…';
       });
       c.dispose();
-      _reloadProviderAfterError(gen);
+      if (HaService.isProviderLive(_ch) && !_providerRefreshTried) _reloadProviderAfterError(gen);
+      else _resolveNextLinkedSource().then((ok) { if (mounted && gen == _gen) { if (ok) _tryPlay(gen); else setState(() => _failed = true); } });
     } else {
       setState(() => _failed = true);
       c.dispose();
